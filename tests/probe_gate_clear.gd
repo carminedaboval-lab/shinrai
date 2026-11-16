@@ -20,14 +20,19 @@ extends SceneTree
 ## Counts are of **overlapping member/block pairs**, not of distinct leaves or plots.
 ##
 ## The plot's other kinds of thing are tested too, not only its boxes: a carport's lean-to roof,
-## an upright prism and a sign each become a conservative box here. They matter because the
-## dressing's own guard (`_slab_free`) asks about `blocks` and nothing else, so if a leaf and a
-## carport roof ever wanted the same air, neither the guard nor this check would have said so.
+## an upright prism and a sign each become a conservative box. **That conversion now lives in the
+## dressing, as `Dress.shape_boxes`, and this check calls it** — it used to be written out here as
+## well, which made this check cover roofs, prisms and signs while the guard it tests
+## (`_slab_free`) asked only about `blocks`: the guard was narrower than its own check, so a leaf
+## and a carport roof could want the same air and only this file would say so. The guard has been
+## widened to the same shapes (it cost 0 of the 783 leaves), and sharing one definition is what
+## stops the two drifting apart again.
 ## What is still outside it: the world's own geometry beyond what `_free()` refused at build
 ## time, and the house shell itself.
 ## Prints GATE_PASS / GATE_FAIL lines and GATE_DONE passed=N failed=M.
 
 const Blockout := preload("res://scripts/map1/map1_blockout.gd")
+const Dress := preload("res://scripts/map1/map1_house_dress.gd")
 const LEAF_LONG := 0.78
 const LEAF_OUT := 0.77      # the leaf's middle plane, metres from the gate's middle
 const HINGE := Vector3(0.075, 0.05, 0.07)
@@ -65,33 +70,12 @@ func _is_wall(entry: Array) -> bool:
 
 
 ## The plot's things that are not plain boxes, each as a box that contains it, so one clash test
-## covers them all. Deliberately generous: a box a little larger than the thing reports a near
-## miss as a clash, which is the safe way round for a check whose job is to find them.
+## covers them all. **The conversion itself is `Dress.shape_boxes`**, the same call the dressing's
+## own `_slab_free` guard makes, so this check and the guard cannot disagree about what a lean-to
+## occupies. This wrapper exists only to take them off a finished `spec` rather than off a live
+## dressing context.
 func _other_shapes(spec: Dictionary) -> Array:
-	var found: Array = []
-	# A lean-to: a sloped roof running `run` metres from the a-b line along `inward`, standing
-	# at `y` at that edge and rising by `pitch` over the run.
-	for roof: Dictionary in spec.get("lean_tos", []):
-		var a: Vector2 = roof.a
-		var b: Vector2 = roof.b
-		var inward: Vector2 = roof.inward
-		var run := float(roof.get("run", 0.0))
-		var far_a: Vector2 = a + inward * run
-		var far_b: Vector2 = b + inward * run
-		var low := minf(minf(a.x, b.x), minf(far_a.x, far_b.x))
-		var high := maxf(maxf(a.x, b.x), maxf(far_a.x, far_b.x))
-		var near_z := minf(minf(a.y, b.y), minf(far_a.y, far_b.y))
-		var far_z := maxf(maxf(a.y, b.y), maxf(far_a.y, far_b.y))
-		var base := float(roof.get("y", 0.0)) - 0.14
-		var top := float(roof.get("y", 0.0)) + run * float(roof.get("pitch", 0.0)) + 0.06
-		found.append([Vector3((low + high) * 0.5, (base + top) * 0.5, (near_z + far_z) * 0.5),
-			Vector3(maxf(high - low, 0.02), maxf(top - base, 0.02), maxf(far_z - near_z, 0.02)), Color.WHITE, false, 0.0])
-	for drum: Array in spec.get("drums", []):
-		var radius := float(drum[1])
-		found.append([drum[0], Vector3(radius * 2.0, float(drum[2]), radius * 2.0), Color.WHITE, false, 0.0])
-	for sign: Array in spec.get("signs", []):
-		found.append([sign[1], Vector3(float(sign[3]), float(sign[4]), 0.02), Color.WHITE, false, 0.0])
-	return found
+	return Dress.shape_boxes(spec.get("lean_tos", []), spec.get("drums", []), spec.get("signs", []))
 
 
 func _run() -> void:
@@ -108,6 +92,9 @@ func _run() -> void:
 	var said := 0
 	var hinges := 0
 	var hung := 0
+	var roofs_seen := 0
+	var drums_seen := 0
+	var signs_seen := 0
 	var worst_y := INF
 	var outside := 0.0
 	var shapes := 0
@@ -145,6 +132,14 @@ func _run() -> void:
 		# signs as boxes that contain them.
 		var extra: Array = _other_shapes(plan.spec)
 		shapes += extra.size()
+		# Broken out by kind, because the total alone once dropped from 1,207 to 426 and the
+		# total alone cannot say whether the check started covering less or the city started
+		# putting down less. (It was the latter: the name-plate atlas draws a plate from the
+		# font rather than appending a sign, so the plates left `signs` and stopped being
+		# counted here. Nothing stopped being tested.)
+		roofs_seen += (plan.spec.get("lean_tos", []) as Array).size()
+		drums_seen += (plan.spec.get("drums", []) as Array).size()
+		signs_seen += (plan.spec.get("signs", []) as Array).size()
 		var others: Array = blocks + extra
 		var middle: float = float(told_leaves[0].at)
 		var line: float = -float(told_leaves[0].line)
@@ -221,7 +216,8 @@ func _run() -> void:
 	_check(plots > 0 and groups > 0 and skipped == 0, "%d plots record a gate leaf; %d leaves read from the dressing's own block ranges, %d with no pillar found at the place the dressing put one" % [plots, groups, skipped])
 	# Said out loud because a check that covers nothing passes just as quietly as one that
 	# covers everything: these are the roofs, prisms and signs the clash test actually saw.
-	_check(shapes > 0, "the plots with gates put down %d roofs, prisms and signs between them, and all of them are in the test below" % shapes)
+	_check(shapes > 0, "the plots with gates put down %d roofs, prisms and signs between them (%d lean-to roofs, %d prisms, %d signs), and all of them are in the test below" % [
+		shapes, roofs_seen, drums_seen, signs_seen])
 	_check(clashes == 0, "no leaf member overlaps anything else its plot put down, boxes and roofs and prisms and signs alike: %d member/block pairs overlap, worst %.0f mm" % [clashes, worst * 1000.0])
 	_check(outside <= 0.0005, "and the guard the dressing tests covers every part of the leaf, handle included: worst part stands %.1f mm outside the envelope" % [outside * 1000.0])
 	_check(hinges > 0 and hung == hinges, "every hinge actually bites into its own pillar, on all three axes: %d of %d hinges, worst Y shortfall %s" % [hung, hinges, "none" if worst_y == INF else "%.0f mm" % (worst_y * -1000.0)])

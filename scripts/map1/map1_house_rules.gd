@@ -756,6 +756,22 @@ static func _finish(world: Object, site: Dictionary, box: Array, layout: Diction
 		# stand: guessing absorbed a thin prop into a leaf and excused its clash, and averaging
 		# a single surviving pillar put the gate's middle 0.94 m out. (Codex, 2026-11-16.)
 		"gate_leaves": [],
+		# Where a vending machine stands and which boxes it became, for the same reason as the
+		# gate leaves above: an adapter that swaps the procedural cabinet for the original model
+		# must know exactly which blocks to take away, and finding them by size and position is
+		# the guessing that has already been wrong three times on the gates. Two plots in the map
+		# have one — the rice and liquor shop and the tobacco shop.
+		"vending": [],
+		# Every fitting a trade asked for that the frontage could not fit, with the reason. See
+		# `Dress._no_spot`: these used to fail in silence.
+		"unplaced": [],
+		# And every patch of frontage a fitting actually took. `_spot` never asks the native
+		# footway, so this is what makes a pavement conflict countable.
+		"placed": [],
+		# Each kitchen counter with its own frame, worktop, top, wall direction, headroom under
+		# the cupboard and owned blocks. A counter only exists where `_place` found room, so
+		# nothing may assume one: see `Dress._fixtures`.
+		"counters": [],
 	}
 	# A shop-house the map plan names a business in is dressed as that trade's shop.
 	var business: Dictionary = world.business_of(index) if world.has_method("business_of") else {}
@@ -777,6 +793,10 @@ static func _finish(world: Object, site: Dictionary, box: Array, layout: Diction
 	if not (c.drums as Array).is_empty(): spec["drums"] = c.drums
 	if not (c.signs as Array).is_empty(): spec["signs"] = c.signs
 	if not (c.gate_leaves as Array).is_empty(): spec["gate_leaves"] = c.gate_leaves
+	if not (c.vending as Array).is_empty(): spec["vending"] = c.vending
+	if not (c.unplaced as Array).is_empty(): spec["unplaced"] = c.unplaced
+	if not (c.placed as Array).is_empty(): spec["placed"] = c.placed
+	if not (c.counters as Array).is_empty(): spec["counters"] = c.counters
 	if c.has("business"): site["business"] = c.business
 	if has_low:
 		spec["low"] = layout.low

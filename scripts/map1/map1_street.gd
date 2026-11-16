@@ -36,6 +36,12 @@ const PORCELAIN := Color(0.78, 0.77, 0.73)
 ## worn white edge line. UV is metres: x out from the centre line towards the built side,
 ## y along the street.
 const ASPHALT := preload("res://scripts/map1/map1_trial_asphalt.tres")
+## Only for its eave heights, so a service drop lands on the house that is really there rather
+## than on the grey box the house replaced. No cycle: the rules do not reference this file.
+const Rules := preload("res://scripts/map1/map1_house_rules.gd")
+## Read, never written — HouseKit is Codex's lease. Only for the floor heights, so the datum a
+## drop lands against is the kit's own rather than a number copied out of a review.
+const Kit := preload("res://scripts/interior_kit/house_kit.gd")
 const ASPHALT_LIFT := 0.012   # above the painted ground, below the gutter's road edge
 const LINE_WIDE := 0.10
 const LINE_GAP := 0.02        # asphalt showing between the white line and the gutter
@@ -63,6 +69,20 @@ const WIRE_SAG := 0.55           # how far the middle of a span hangs below its 
 const WIRE_STEPS := 8
 const ARM_BELOW_TOP := 0.6       # the cross-arm, this far below the pole's top
 const ARM_SEATS: Array[float] = [-0.75, -0.3, 0.6]   # the insulators along it
+# The service drop: the cable that leaves the pole and feeds a building. Until this existed the
+# street's poles carried three wires between them and fed nothing at all, which is a cause with
+# no effect — the single most obvious thing missing from the street once you look for it.
+const DROP_REACH := 25.0         # beyond this the nearest pole is not the one that feeds a house
+const DROP_MIN_HIGH := 3.0       # below this a box is a wall, a shed or a stall, not a dwelling
+const DROP_MAX_HIGH := 12.0      # a block taller than this has its own supply, not a street drop
+const DROP_BELOW_EAVES := 0.5    # where the bracket sits under the roof edge
+const DROP_UNDER_EAVE := 0.08    # clear air between cable and eave where the overhang ends
+const OPENING_CLEAR := 0.15      # masonry a bracket keeps beyond a window's edge
+const OPENING_SLIDE_MAX := 2.0   # further than this is a different part of the house; refuse
+const DROP_BELOW_ARM := 0.9      # the drop leaves the pole below the distribution arm, not on it
+const DROP_SAG := 0.35           # a short slack cable hangs less than a 32 m span
+const DROP_STEPS := 8
+const DROP_BRACKET := 0.12       # how far the bracket stands off the wall
 ## A lowered kerb at an entrance: the kerb and the whole narrow footway dip to 3 cm over three
 ## units, with two units of slope to either side (11 cm in 1.2 m, about one in eleven).
 const FORECOURT := Color(0.36, 0.355, 0.34)    # old concrete paving, darker than the kerb's
@@ -121,6 +141,13 @@ var _tops := {}      # "Footway" / "Forecourt": its SurfaceTool
 var grate_at := -1.0                # metres along the street to the grate unit's start, or -1
 var pole_at := -1.0                 # metres along the street to the first pole, or -1
 var poles := PackedFloat32Array()   # every pole on this edge, metres along; wires run between them
+# NOT `drops`: that is already this file's list of lowered kerbs, and reusing the name made the
+# whole script fail to parse — which showed up as the world build never finishing and a probe
+# that printed nothing, because a script that will not compile looks exactly like one that hangs.
+var service_drops := 0              # cables this edge built, pole to building (see _service_drops)
+var service_drop_log: Array = []    # one record a drop: building, source kind, span, pole, landing
+var eave_limited := 0               # landings the eave-clearance rule actually lowered
+var opening_slides := 0             # landings slid along the wall to miss a window
 var pole_out := 0.0                 # and how far out from the centre line it stands
 var line_out := 0.0                 # the white line's middle, out from the centre line
 var drops: Array[Vector2] = []
@@ -484,6 +511,7 @@ func build(entrances: Array = [], with: Array = ["asphalt", "grate", "pole"]) ->
 	if fillet_at >= 0.0: _fillet(look, stand)
 	for s: float in poles: _pole(look, s)
 	_wires(look)
+	_service_drops(look)
 	look.generate_normals()
 	var mesh := look.commit()
 	triangles = mesh.get_faces().size() / 3
@@ -1546,6 +1574,285 @@ func _wires(tool: SurfaceTool) -> void:
 				_tube(tool, last, WIRE_RADIUS, point, WIRE_RADIUS, 5, false)
 				last = point
 	tool.set_smooth_group(-1)
+
+
+## The cable from each pole to the building it feeds, and the bracket it lands on.
+##
+## A pole line that connects to nothing is scenery. Every house on a Japanese residential street
+## takes a drop from the nearest pole to a bracket under its eaves, and the absence of that was
+## the loudest missing thing once the street was looked at rather than measured.
+##
+## The rules it keeps, each with a cause rather than a taste:
+##
+##   * **Only a building between DROP_MIN_HIGH and DROP_MAX_HIGH.** Measured, one pole has a
+##     23.7 m block in reach; a domestic drop climbing to its twenty-third metre would be wrong
+##     to anyone who knows these streets, and a block that size has its own supply. Too tall is
+##     skipped rather than fudged, and so is too short — a boundary wall takes no electricity.
+##   * **It leaves the pole below the distribution arm**, not from a wire seat: the drop and the
+##     three-phase wires are different cables and do not share an insulator.
+##   * **It lands under the eaves and never above the pole's own arm.** A cable does not run
+##     uphill from the pole that feeds it, so the landing is clamped below where it starts.
+##   * **The span is measured to the real face of the box, in the box's own frame.** An earlier
+##     estimate subtracted half the larger dimension from the centre distance, which
+##     over-subtracts on anything not square-on and reported a 0.4 m span that does not exist.
+##
+## Same radius, colour and sag shape as `_wires`, because it is the same kind of cable; a drop
+## that looked newer than the line it comes off would be its own tell.
+func _service_drops(tool: SurfaceTool) -> void:
+	if poles.is_empty(): return
+	if _map == null or not (_map.data is Dictionary): return
+	var boxes: Array = _drop_candidates()
+	if boxes.is_empty(): return
+	tool.set_smooth_group(3)
+	tool.set_color(WIRE)
+	for pole_at: float in poles:
+		var foot := _lifted(pole_at, pole_out, top(pole_at))
+		var start := foot + Vector3.UP * (POLE_HIGH - ARM_BELOW_TOP - DROP_BELOW_ARM)
+		var chosen: Array = _drop_landing(start, boxes)
+		if chosen.is_empty(): continue
+		var landing: Vector3 = chosen[0]
+		# The bracket: a short arm standing off the wall, which is what the cable is tied to.
+		var inward := (start - landing)
+		inward.y = 0.0
+		if inward.length() < 0.001: continue
+		var tie: Vector3 = landing + inward.normalized() * DROP_BRACKET
+		_tube(tool, landing, WIRE_RADIUS * 1.8, tie, WIRE_RADIUS * 1.8, 5, true)
+		# The cable itself, hanging the way the spans between poles hang.
+		var last := start
+		for k: int in range(1, DROP_STEPS + 1):
+			var t := float(k) / float(DROP_STEPS)
+			var point := start.lerp(tie, t) - Vector3.UP * (DROP_SAG * 4.0 * t * (1.0 - t))
+			_tube(tool, last, WIRE_RADIUS, point, WIRE_RADIUS, 5, false)
+			last = point
+		service_drops += 1
+		# Per drop, so the next observer can check each one rather than take a total on trust:
+		# which building it chose, whether that was the real house or the proxy box, where it
+		# left the pole and where it landed, and the span measured between them.
+		service_drop_log.append({
+			"building": int(chosen[1]), "source": str(chosen[2]), "span": float(chosen[3]),
+			"eave_limited": bool(chosen[4]), "opening_slid": bool(chosen[5]),
+			"pole": start, "landing": landing,
+		})
+		if bool(chosen[4]): eave_limited += 1
+		if bool(chosen[5]): opening_slides += 1
+	tool.set_smooth_group(-1)
+
+
+## Where the drop from `start` lands, or `Vector3.INF` if this pole feeds nothing it should.
+## The point is on the chosen box's own wall, under its eaves and never above `start`.
+## The boxes a drop could ever land on, worked out **once for the whole map** and kept on the map
+## itself, not re-filtered per pole.
+##
+## The first version of this scanned all 6,411 boxes inside `_drop_landing`, which is called per
+## pole, inside `build()`, which is called per street side — and the world build stopped
+## finishing at all: no `MAP1_BLOCKOUT` line, no probe output, killed at 600 s where the same
+## probe had taken well under a minute. The arithmetic said 28 poles x 6,411 boxes was nothing,
+## and the arithmetic was wrong about how many times it actually ran. **Cache the thing that does
+## not change per caller.** The filtered list is a few hundred entries and every street shares it.
+## How far along the wall the landing must slide to miss every window on it, 0.0 if it is already
+## clear, or NAN if that wall has no clear spot at that height.
+##
+## A service bracket is bolted to masonry. The landing was clamped into the footprint and nothing
+## asked whether the point was wall or pane, so three brackets ended up inside window openings —
+## found by Codex's facade check, not by eye, because which house and which wall it happens on is
+## not predictable from looking at one street.
+##
+## Window records carry their wall, floor, `at` along that wall, `width`, and `sill`/`head`
+## heights above **that floor's** level; the kit puts level 0 at `FLOOR_ABOVE_GROUND` and level 1
+## a storey above it. Only openings overlapping the landing's own height matter — a ground-floor
+## window is irrelevant to a bracket under the eaves — so the height test comes first rather than
+## sliding away from something the cable was never near.
+static func _slide_clear(plan: Dictionary, face: String, along: float, y: float, floor_y: float) -> float:
+	var spec: Dictionary = plan.get("spec", {})
+	var blocked: Array[Vector2] = []     # spans along this wall that are open at this height
+	for opening: Dictionary in (spec.get("windows", []) as Array):
+		if str(opening.get("wall", "")) != face: continue
+		var level: int = int(opening.get("floor", 0))
+		var base: float = floor_y + (Kit.FLOOR_ABOVE_GROUND if level == 0 else Kit.FLOOR_ABOVE_GROUND + Kit.CEILING_HEIGHT + Kit.FLOOR_BUILD_UP)
+		var sill: float = base + float(opening.get("sill", 0.0))
+		var head: float = base + float(opening.get("head", 0.0))
+		if y < sill - OPENING_CLEAR or y > head + OPENING_CLEAR: continue
+		var half: float = float(opening.get("width", 0.0)) * 0.5 + OPENING_CLEAR
+		var at: float = float(opening.get("at", 0.0))
+		blocked.append(Vector2(at - half, at + half))
+	if blocked.is_empty(): return 0.0
+	var inside := false
+	for span: Vector2 in blocked:
+		if along > span.x and along < span.y: inside = true
+	if not inside: return 0.0
+	# The nearest edge of whatever it is inside, either way along the wall, taking the smaller
+	# move — a bracket beside its window, not one dragged to the far end of the house.
+	var best := INF
+	for span: Vector2 in blocked:
+		if along <= span.x or along >= span.y: continue
+		for edge: float in [span.x, span.y]:
+			var step: float = edge - along
+			var landed: float = along + step
+			var still := false
+			for other: Vector2 in blocked:
+				if landed > other.x and landed < other.y: still = true
+			if still: continue
+			if absf(step) < absf(best): best = step
+	if is_inf(best) or absf(best) > OPENING_SLIDE_MAX: return NAN
+	return best
+
+
+func _drop_candidates() -> Array:
+	if _map.has_meta("drop_candidates"): return _map.get_meta("drop_candidates")
+	var kept: Array = []
+	var boxes: Array = _map.data.get("boxes", [])
+	for index: int in boxes.size():
+		var box: Array = boxes[index]
+		var high := float(box[4])
+		if high < DROP_MIN_HIGH or high > DROP_MAX_HIGH: continue
+		# The index travels with the box: it is how the real house is looked up.
+		kept.append([index, box])
+	_map.set_meta("drop_candidates", kept)
+	return kept
+
+
+## **The landing must be on the building that is really rendered, not on the box it replaced.**
+##
+## Codex caught the first version doing the latter: it took the raw blockout box's face and its
+## top minus half a metre. For a plot the world has promoted to a real house that is wrong twice
+## over — a two-floor house's upper wall is **set back** from the ground-floor footprint, and its
+## eave is at the kit's own height, not at the proxy box's top. A cable tied to either would hang
+## off thin air or vanish into the roof. `World.setup` runs before `_build_street_edges`, so the
+## real plan is available here and there is no excuse for using the proxy.
+##
+## Where a plot has no successful plan the box IS what gets rendered, so the box is correct there
+## — that case is kept and labelled rather than dropped, and every landing records which it used.
+func _drop_landing(start: Vector3, boxes: Array) -> Array:
+	var world_node: Node = _map.world if _map.has_method("get") else null
+	var best := INF
+	var found: Array = []
+	for pair: Array in boxes:
+		var index: int = pair[0]
+		var box: Array = pair[1]
+		var centre := Vector3(float(box[0]), 0.0, float(box[2]))
+		var flat := Vector2(centre.x - start.x, centre.z - start.z).length()
+		# Cheap reject before the frame maths: nothing whose middle is beyond reach plus its own
+		# half-diagonal can have a face inside reach.
+		if flat - Vector2(float(box[3]), float(box[5])).length() * 0.5 > DROP_REACH: continue
+
+		var plan: Dictionary = {}
+		if world_node != null and world_node.has_method("site"): plan = world_node.site(index)
+		var native: bool = bool(plan.get("ok", false))
+		# Declared out here because the eave-clearance test below needs the roof record too, and
+		# scoping it inside the native branch is what made this file stop compiling once.
+		var spec: Dictionary = plan.get("spec", {})
+		# Per candidate, so the count reported is of cables actually built rather than of every
+		# building considered: one pole weighs many, and a global counter mixed the two.
+		var limited_here := false
+		var opening_slid := false
+		var local_face: Array = []
+		var wall: Vector3
+		var eaves: float
+		var floor_y: float
+		if native:
+			# The house's own frame, footprint and eave. A plot's local origin is its corner, so
+			# the footprint runs 0..size, and the upper floor is inset on every side.
+			var frame: Transform3D = plan.frame
+			var size: Vector2 = plan.size
+			var floors: int = int(plan.get("floors", 1))
+			# `spec["upper"]` is a Dictionary of per-side set-backs — front, back, left, right —
+			# not one number. Treating it as a float threw "Nonexistent 'float' constructor" at
+			# runtime, which is a better outcome than silently reading 0 would have been: a real
+			# house is inset by different amounts on each side, so one figure could not be right
+			# even where it parsed. The axes follow `Rules.fit_upper`: x runs left..size.x-right,
+			# z runs front..size.y-back.
+			floor_y = float(plan.get("origin_y", float(box[1])))
+			# **The eave includes `roof.wall_extra`.** `Rules.EAVE_*` alone is the plate height;
+			# HouseKit adds the roof's own wall extra on top, exactly as `Dress` does at its
+			# `EAVE_ONE + c.roof.wall_extra`. Leaving it out put the bracket 0.5 + wall_extra
+			# below the real eave rather than 0.5 — always low rather than through the roof, but
+			# wrong, and wrong by an amount that varies per house. (Codex found it in the source.)
+			var wall_extra: float = float((spec.get("roof", {}) as Dictionary).get("wall_extra", 0.0))
+			eaves = floor_y + (Rules.EAVE_TWO if floors >= 2 else Rules.EAVE_ONE) + wall_extra - DROP_BELOW_EAVES
+			# **Pick the height first, then the footprint it belongs to.** The old order chose the
+			# upper rectangle for any two-floor house and only afterwards clamped the height below
+			# the pole — so a landing forced down into [origin_y + 2.2, upper datum) was placed on
+			# the inset upper wall while actually sitting against the ground floor, i.e. buried in
+			# masonry that is further out. The kit changes footprint at its own upper-floor datum,
+			# so that is the test. Nobody had demonstrated a house it bit on; it was still a hole.
+			var upper_datum: float = floor_y + Kit.FLOOR_ABOVE_GROUND + Kit.CEILING_HEIGHT + Kit.FLOOR_BUILD_UP
+			var y_here: float = minf(eaves, start.y - 0.3)
+			var upper: Dictionary = (spec.get("upper", {}) as Dictionary) if floors >= 2 and y_here >= upper_datum else {}
+			var left: float = float(upper.get("left", 0.0))
+			var right: float = float(upper.get("right", 0.0))
+			var front: float = float(upper.get("front", 0.0))
+			var back: float = float(upper.get("back", 0.0))
+			var local: Vector3 = frame.affine_inverse() * start
+			var on_face := Vector3(
+				clampf(local.x, left, maxf(size.x - right, left)),
+				0.0,
+				clampf(local.z, front, maxf(size.y - back, front)))
+			wall = frame * on_face
+			# Which wall the landing is on, and where along it, in the plot's own terms. The plot
+			# runs 0..size.x in x and 0..size.y in z, and the dressing names the walls from that:
+			# front at z 0, back at z size.y, left at x 0, right at x size.x. The clamped axis
+			# with the larger correction is the wall being faced; at a corner that is the nearer
+			# one, which is the one a cable would actually reach.
+			var dx: float = local.x - on_face.x
+			var dz: float = local.z - on_face.z
+			if absf(dx) >= absf(dz):
+				local_face = ["right" if dx > 0.0 else "left", on_face.z]
+			else:
+				local_face = ["back" if dz > 0.0 else "front", on_face.x]
+		else:
+			var turn := Basis(Vector3.UP, deg_to_rad(float(box[6])))
+			var local: Vector3 = turn.inverse() * (start - centre)
+			var on_face := Vector3(
+				clampf(local.x, -float(box[3]) * 0.5, float(box[3]) * 0.5),
+				0.0,
+				clampf(local.z, -float(box[5]) * 0.5, float(box[5]) * 0.5))
+			wall = centre + turn * on_face
+			floor_y = float(box[1])
+			eaves = floor_y + float(box[4]) - DROP_BELOW_EAVES
+
+		var span := Vector2(wall.x - start.x, wall.z - start.z).length()
+		if span > DROP_REACH or span >= best: continue
+		# Never above where it leaves the pole, and never below head height on a wall.
+		var y: float = minf(eaves, start.y - 0.3)
+		# **And it must pass UNDER the eave, not through it.** The bracket sits below the eave on
+		# the wall, but the roof overhangs that wall — so a straight line from a pole 10 m up to a
+		# point beneath the overhang enters the roof from above and travels inside it to the wall.
+		# Codex's roof-prism diagnostic found exactly that on 3 of 9 referrals (buildings 4352,
+		# 4370 and 4493), with the last two segments intersecting the plate interior; the other
+		# six were clear and only flagged by the broadphase box.
+		#
+		# The cable is required to be below the eave by `DROP_UNDER_EAVE` at the horizontal
+		# distance where the overhang ends, and the landing is lowered until it is. Sag is
+		# ignored here, which is the safe direction: sag only pulls the cable further down.
+		if native and span > 0.01:
+			var over: float = float((spec.get("roof", {}) as Dictionary).get("eave", 0.0))
+			var out_of_roof: float = span - over
+			if over > 0.0 and out_of_roof > 0.01:
+				var limit: float = start.y + (eaves + DROP_BELOW_EAVES - DROP_UNDER_EAVE - start.y) * span / out_of_roof
+				# Counted, because Codex's review says in terms not to move the six cables that
+				# its broadphase flagged but its exact test cleared. The rule is geometric and
+				# cannot lower a cable that already passes under the eave — `limit` is above the
+				# landing in that case and `minf` leaves it alone — but "cannot" is reasoning and
+				# a count is evidence, so the probe reports how many landings this actually moved.
+				if limit < y - 0.0005: limited_here = true
+				y = minf(y, limit)
+		if y < floor_y + 2.2: continue
+		# **And not on a window.** The landing was clamped into the footprint and asked nothing
+		# about openings, so a bracket could be bolted to the middle of a pane — Codex's facade
+		# check found exactly that on 4455, 4462 and 4449, all three reporting contact inside a
+		# window opening. Nobody would have found it by looking: it depends on which house and
+		# which wall. The landing slides along the wall to the nearest clear spot, and the
+		# building is refused if that wall has no clear spot, the same way the eave rule refuses.
+		if native and not local_face.is_empty():
+			var moved: float = _slide_clear(plan, str(local_face[0]), float(local_face[1]), y, floor_y)
+			if is_nan(moved): continue
+			if absf(moved) > 0.0005:
+				var run := Vector3(0.0, 0.0, 1.0) if str(local_face[0]) in ["left", "right"] else Vector3(1.0, 0.0, 0.0)
+				wall += ((plan.frame as Transform3D).basis * run) * moved
+				opening_slid = true
+		best = span
+		found = [Vector3(wall.x, y, wall.z), index, "house" if native else "box", span, limited_here, opening_slid]
+	return found
 
 
 ## A round bar from one point up to another, its radius changing between them; `capped` closes

@@ -754,6 +754,14 @@ func _to_full(index: int) -> void:
 	var house: Node3D = HouseKit.build(plan.spec, visuals)
 	house.transform = plan.frame
 	house.set_meta("map1_house", index)
+	# Install before the house enters the tree: no one-frame empty counter. The
+	# house owns the props and normal demotion removes the whole subtree.
+	if map.original_cafe_craft and visuals and index == 188:
+		var craft := load("res://scripts/map1/map1_original_cafe_craft.gd") as Script
+		var report: Dictionary = craft.call("install", house, plan, true) if craft != null else {"ok":false,"reason":"craft module unavailable"}
+		house.set_meta("original_cafe_craft_report", report)
+		if not bool(report.get("ok", false)):
+			push_warning("Coffee188 original craft refused: " + str(report.get("reason", "unknown")))
 	add_child(house)
 	houses[index] = house
 	(looks[index] as Node3D).visible = false

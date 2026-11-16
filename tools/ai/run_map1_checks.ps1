@@ -15,6 +15,12 @@
 #   tests/probe_find_gates.gd        a finder: prints where the gates with leaves are
 #   tests/probe_crown_poles.gd       a staging comparison for a change that is not made yet,
 #                                    and which currently FAILS by design on the normals question
+#   tests/probe_street_cost.gd       a measurement: what the 95 built stretches cost and what
+#                                    finishing the town's roads would cost. Run it before
+#                                    proposing more street, not on every suite run
+#   tests/probe_tree_collision_cost.gd  a measurement of three ways to give 9,776 trees
+#                                    collision. The installed one is checked by the world
+#                                    probe's `trees` group, which IS a gate
 param([switch]$Fast)
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 Set-Location $root

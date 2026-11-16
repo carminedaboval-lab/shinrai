@@ -22,6 +22,7 @@ const Plaza := preload("res://scripts/map1/map1_plaza.gd")
 const CurveMirrors := preload("res://scripts/map1/map1_curve_mirrors.gd")
 var curve_mirrors: Node3D
 const Street := preload("res://scripts/map1/map1_street.gd")
+const OriginalStreetTrees := preload("res://scripts/map1/map1_original_street_trees.gd")
 ## The trial street edge is built on one side only: +1 is the south side of the homes street,
 ## the right-hand side in the modern_street picture.
 const STREET_TRIAL_SIDE := 1.0
@@ -59,6 +60,9 @@ const KIND_COLOURS := {
 
 var plan: Dictionary = {}
 var data: Dictionary = {}
+# Cached native source poses retain the original RNG stream for imported-tree reuse.
+var tree_source_poses: Array[Transform3D] = []
+var reused_tree_report: Dictionary = {}
 var frame: Rect2
 var player: CharacterBody3D
 var with_player := true
@@ -81,6 +85,32 @@ var ground_body: StaticBody3D
 var street_edges: Array[Node3D] = []
 ## Every box's collision shape hangs on this one body, in the order of shape_box.
 var solids: StaticBody3D
+## Every tree's trunk collider hangs on this one body, the way every box's hangs on `solids`.
+var tree_trunks: StaticBody3D
+## Trunks are solid. Set false to walk through the map's trees again, which is what the whole
+## map did until 2026-11-16 — see `_tree_colliders` for the measurement and the reasoning.
+var tree_trunk_colliders := true
+## Reflection probes over the built streets, so window glass has the street in it rather than
+## flat sky. Set false to compare. See `_reflection_probes`.
+var reflection_probes := true
+var reflection_probe_count := 0
+## Original Mori craft at approved coffee188 only. Direct and World lifecycle
+## checks passed. Disabled means no craft/helper load; enabled props belong to
+## the FULL house and are removed by its normal demotion. Capture reads this flag:
+## flag-owner `map`, property `original_cafe_craft`.
+## **Back to false on 2026-11-16 after it was set true for Codex's installed capture.** That
+## capture has completed (`original_cafe188_installed_v1`, `complete=true errors=0`), so the
+## default no longer needs to be on — and it must not be: the owner has not answered on these
+## assets, and the standing rule here is that no model enters Map 1 until he does. Codex called
+## it "owner-approved 188"; it had itself written earlier that no response is not consent, and no
+## answer has come. A colleague's belief that something is approved is not the approval.
+## Its capture fixture reads this flag and deliberately never sets it, so a future capture needs
+## it on again — set it for that run and put it back, rather than leaving it true.
+var original_cafe_craft := false
+## How far apart probes sit along a street. 48 m boxes overlapping at 40 m means a window
+## anywhere on a built street is fully inside at least one of them, which is what a reflection
+## test needs before it can say anything about the glass.
+const PROBE_EVERY := 40.0
 ## For each collision shape of `solids`, in order: the box (its place in data.boxes) it is.
 var shape_box := PackedInt32Array()
 var _box_mesh: Array[MultiMesh] = []
@@ -112,6 +142,12 @@ func _ready() -> void:
 	_build_mountains()
 	_build_markers()
 	_lay_street_edges()        # before the world: the houses are planned up to the footway's back
+	# After the streets exist, not inside `_build_sky` where it was first written: `street_edges`
+	# is still empty at that point, so the loop found nothing and made **zero** probes while the
+	# city had 191 street sides. The rendered picture was byte-identical before and after, which
+	# looked exactly like "reflections make no difference here" and was really "no reflection was
+	# ever built". Only counting the nodes told the two apart.
+	if reflection_probes: _reflection_probes()
 	if with_world:
 		world = World.new()
 		world.name = "World"
@@ -163,6 +199,29 @@ func _build_sky() -> void:
 	environment.ambient_light_energy = 0.9
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.ssao_enabled = true
+	# Screen-space reflections, so glass has something in it.
+	#
+	# The window panes were already built to reflect — `KitWindow.pane_material` is roughness 0.04
+	# with 0.9 specular — but the only thing in the world to reflect was the sky's own ambient, so
+	# every window in the city came out the same flat pale blue whatever stood in front of it.
+	# Looked at on the street (`reports/map1_world/look_modern_street.jpg`) they read as holes cut
+	# in a wall rather than as glass, which is the kind of thing no check was ever going to catch.
+	#
+	# **SSR was tried here and does nothing in this city, so it is off.** Turned on with
+	# max_steps 48 / fade 0.2–6.0, the same two cameras re-rendered **byte for byte identical** —
+	# 0 of 4,320,000 subpixels changed on both `look_modern_street` and `look_frontage_gate`,
+	# measured rather than eyeballed. The reason is structural, not a tuning problem:
+	#
+	#   * Godot's screen-space reflections do not apply to **transparent** materials, and every
+	#     smooth surface in this city is the alpha-blended window pane;
+	#   * every **opaque** surface — render, block, asphalt, roof — is deliberately rough, and a
+	#     rough surface has almost no specular for SSR to put anything into.
+	#
+	# So there is nothing in frame that is both opaque and smooth, and SSR costs frame time to
+	# reflect nothing. It becomes worth switching on the day the city has wet asphalt, car paint
+	# or polished shopfront stone — all three are reflective AND opaque. Leaving it on until then
+	# would be paying for an effect with no surface to land on.
+	environment.ssr_enabled = false
 	# A little haze, so far things look far: distance is what this scene is for.
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.66, 0.72, 0.78)
@@ -172,6 +231,83 @@ func _build_sky() -> void:
 	world_environment.name = "Sky"
 	world_environment.environment = environment
 	add_child(world_environment)
+
+
+## Reflection probes over the streets that are actually built, so glass has the street in it.
+##
+## Unlike screen-space reflections (see `_build_sky`, where SSR is off because it changed nothing),
+## a probe reflects geometry the camera cannot see and **does reach transparent materials**, which
+## is what the window panes are. Without one, every pane in the city shows the same flat sky
+## ambient however it is turned — the thing that makes the houses read as untextured boxes with
+## holes in them rather than as buildings with glass.
+##
+## Placed only on streets with real kerbs: those are the ones with anything worth reflecting, and
+## 2,181 m of the city's 35,028 m is built, so this is a few dozen probes rather than a field of
+## them. One per named stretch of 20 m or more, at its middle, with `UPDATE_ONCE` so each is
+## rendered a single time at build and then costs only its lookup.
+func _reflection_probes() -> void:
+	var made := 0
+	for street: Node3D in street_edges:
+		var edge: Dictionary = street.get_meta("edge", {})
+		if edge.is_empty(): continue
+		var points: Array = edge.get("points", [])
+		if points.size() < 2: continue
+		# Once per stretch, not once per side: both sides share the same air.
+		if float(street.side) < 0.0: continue
+		var first: Array = points[0]
+		var last: Array = points[points.size() - 1]
+		var a := Vector2(float(first[0]), float(first[1]))
+		var b := Vector2(float(last[0]), float(last[1]))
+		if a.distance_to(b) < 20.0: continue
+		# **Along the stretch, not one at its middle.** A single 48 m box cannot cover a 207 m
+		# shop row, and Codex's reflection experiment only pairs its A/B arms when a probe fully
+		# contains the pane it is testing — so a sparse line of probes would have reported "no
+		# qualifying probe" and told us nothing about the actual question. One every PROBE_EVERY
+		# metres, walked with the street's own `at()` so a curved stretch is followed rather than
+		# chorded.
+		var length: float = 0.0
+		for i: int in points.size() - 1:
+			var p: Array = points[i]
+			var q: Array = points[i + 1]
+			length += Vector2(float(p[0]), float(p[1])).distance_to(Vector2(float(q[0]), float(q[1])))
+		var count: int = maxi(int(round(length / PROBE_EVERY)), 1)
+		for i: int in count:
+			var along: float = length * (float(i) + 0.5) / float(count)
+			var here: Vector3 = street.at(along, 0.0)
+			_street_probe(here, made)
+			made += 1
+		continue
+	reflection_probe_count = made
+
+
+## One probe over the street at `here`.
+func _street_probe(here: Vector3, index: int) -> void:
+		var probe := ReflectionProbe.new()
+		probe.name = "StreetReflection%d" % index
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		# Tall enough for a two-storey frontage and wide enough to take in both sides of the
+		# street, which is what a window on one side should be showing.
+		probe.size = Vector3(48.0, 14.0, 48.0)
+		probe.origin_offset = Vector3.ZERO
+		probe.max_distance = 80.0
+		probe.enable_shadows = false
+		probe.intensity = 1.0
+		# **Box projection on**, which the original Midori street probes use and mine did not.
+		# Without it a reflection is sampled as if the surroundings were infinitely far away, so a
+		# window shows a sky-like smear instead of the wall across the road at its real distance —
+		# in a street, where everything reflected is a few metres off, that is the difference
+		# between a reflection and a tint. (Codex found the omission reading the source.)
+		probe.box_projection = true
+		# **Specular only.** A probe contributes ambient as well as reflections by default, and
+		# with that left on the first run changed 64% of the close-up's subpixels — almost all of
+		# it a global colour shift, the neighbouring wall going from grey to warm taupe, rather
+		# than anything appearing in the glass. That is a probe quietly relighting the city, which
+		# is not what was asked for and not something one street view could be trusted to judge.
+		# With ambient disabled the sky keeps its job and the probe does only the reflecting, so
+		# whatever changes after this IS a reflection.
+		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		probe.position = Vector3(here.x, on_ground(here.x, here.z, 0.0).y + 5.0, here.z)
+		add_child(probe)
 
 
 func _build_ground() -> void:
@@ -1175,6 +1311,8 @@ static func _tree_trunk_mesh() -> ArrayMesh:
 
 
 func _build_trees() -> void:
+	tree_source_poses.clear()
+	reused_tree_report.clear()
 	var list: Array = data.trees
 	if list.is_empty(): return
 	var trunk_mesh := _tree_trunk_mesh()
@@ -1195,7 +1333,9 @@ func _build_trees() -> void:
 		var scale: float = tree[2]
 		var at := on_ground(float(tree[0]), float(tree[1]), -0.15)
 		var turn := Basis(Vector3.UP, rng.randf() * TAU)
-		trunks.set_instance_transform(i, Transform3D(turn * Basis.from_scale(Vector3(scale, scale, scale)), at + Vector3.UP * 1.6 * scale))
+		var source_pose := Transform3D(turn * Basis.from_scale(Vector3(scale, scale, scale)), at)
+		tree_source_poses.append(source_pose)
+		trunks.set_instance_transform(i, Transform3D(source_pose.basis, at + Vector3.UP * 1.6 * scale))
 		var squash := Vector3(scale * rng.randf_range(0.85, 1.2), scale * rng.randf_range(0.85, 1.25), scale * rng.randf_range(0.85, 1.2))
 		# The crown is 4.2 m tall now rather than 6.4, so it sits lower to keep its underside
 		# overlapping the trunk's top by about the same amount as before.
@@ -1225,6 +1365,125 @@ func _build_trees() -> void:
 	crown_instance.multimesh = crowns
 	crown_instance.material_override = crown_material
 	add_child(crown_instance)
+	# Existing Midori models replace only the bounded shop-row IDs; other poses remain native.
+	reused_tree_report = OriginalStreetTrees.install(self, list, tree_source_poses, trunks, crowns)
+	if tree_trunk_colliders: _tree_colliders(list)
+
+
+## A solid trunk for every tree. Until this existed a player walked through all 9,776 of them,
+## which is the first thing anyone would hit walking the city — the trees were drawn by two
+## MultiMeshes and given no body or shape at all.
+##
+## **The trunk only, never the crown.** A crown is 4.2 m of foliage 2.5 m across; making it
+## solid would stop a player walking under a street tree, which is wrong, and on a small tree
+## would seal the footway. Foliage you push through, trunks you do not.
+##
+## **One body carrying every shape**, which is how `solids` already holds the 6,411 boxes, so
+## this follows the house pattern rather than inventing a second one. Measured three ways over
+## the real 9,776 (`tests/probe_tree_collision_cost.gd`): a body per tree is 85.7 ms and
+## 56.38 MiB, one body with every shape is **42.3 ms and 22.81 MiB**, and a body per 64 m cell
+## is 47.0 ms and 24.59 MiB for 723 bodies. The cell version costs almost nothing extra and is
+## what streaming or a far tier would need, so it is the shape to reach for **if** trees are
+## ever streamed; nothing asks for that today, and a second convention for no present reason is
+## how a codebase stops being readable. Those are construction and memory figures only — the
+## physics step cost is not measurable headless and has to be taken where the game runs.
+##
+## **Eleven shared shapes, not 9,776.** Trunk scales round to eleven values (0.5 to 1.5 in
+## tenths), so one `CylinderShape3D` per bucket fits every tree in it and no collider needs
+## scaling, which Godot warns about and which would cost a shape each.
+##
+## **The radius depends on which tree it is, because this map now has three different trunks.**
+## The placeholder takes 0.25 of scale: its mesh flares to 0.38 at the ground and tapers
+## 0.26 / 0.20 / 0.15 up its 3.2 m, so about 0.24 where a player meets it. The 24 shop-row trees
+## are not that mesh any more — Codex's adapter replaces them with original Midori models and
+## suppresses the placeholder instances by zeroing their transforms, while **the rows stay in
+## `data.trees` and so still get a collider from here** — and those two models are far slimmer:
+## **Medium011 0.15 and Medium010 0.14** of scale, against the placeholder's 0.25.
+##
+## **A single 0.25 was 1.31 times the real bark on average and 1.74 times at worst, standing up
+## to 0.297 m proud of the trunk** — an invisible wall holding a player a foot off a tree, which
+## is the worse of the two ways to be wrong. That comes from Codex's native measurement of the
+## **live installed** trees (`collaboration/original_tree_collider_fit.json`, 64-ray
+## cross-sections at four heights on all 24), which also found bark outside the collider of
+## 0.000 everywhere: nothing was under-covered, the error was all overshoot.
+##
+## **Sized for where a body actually touches a tree, which is the legs.** Both models taper and
+## then thicken into their fork, so no cylinder fits them within a quarter over their whole
+## height: Medium011 measures **0.139 / 0.131 / 0.164** from the ground to 1.0 m and 0.186 at
+## 1.4 m, Medium010 **0.136 / 0.140 / 0.143** then 0.145. The radius is chosen for the first of
+## those bands, so above chest height the bark protrudes a few centimetres — deliberate, because
+## sizing for the thicker upper trunk would hold a player 10 cm off the tree at knee height,
+## where contact actually happens.
+##
+## **My own earlier figures for these models were wrong and are withdrawn.** A probe of mine read
+## the prototypes rather than the installed trees and reported 0.24–0.28 for both, which is what
+## put 0.25 here in the first place; its anchor came from a "lowest ring" of a single vertex
+## instead of the adapter's seven, so every radius was measured from an off-centre axis and came
+## out inflated. **Measuring the asset on disk is not measuring the thing in the world.**
+##
+## The cylinder still deliberately under-covers higher up, where both models stop being a trunk
+## at all: Medium010's column reads 0.574 m at 1.8 m, which is where it forks, and a cylinder that
+## widened to half a metre at head height to cover a fork would be a wall nobody can see.
+##
+## Nothing here draws from the tree RNG — it runs after the pose loop and reads the exported
+## list again — because adding a draw to that stream silently re-rolls every pose downstream.
+## Trunk radius per unit of row scale, by what the tree actually is. The two model figures are the
+## medians of Codex's 64-ray cross-sections of the installed trees; the default is the
+## placeholder's own authored profile. Keyed by the adapter's own model names so a tree the
+## adapter did not take keeps the placeholder figure.
+const PLACEHOLDER_TRUNK_RADIUS := 0.25
+const REUSED_TRUNK_RADIUS := {
+	"Tree EZTree0.Medium011": 0.15,
+	"Tree EZTree0.Medium010": 0.14,
+}
+
+
+func _tree_colliders(list: Array) -> void:
+	# Which rows the adapter took over, and which model each became. Read from its own report
+	# rather than guessed from position, and empty when the adapter did not install — in which
+	# case every tree is still the placeholder and takes the placeholder radius.
+	var reused: Dictionary = {}
+	for record: Dictionary in (reused_tree_report.get("trees", []) as Array):
+		reused[int(record.get("id", -1))] = str(record.get("model", ""))
+	var body := StaticBody3D.new()
+	# NOT "TreeTrunks": that is already the visual MultiMeshInstance3D built above, so naming the
+	# body the same made Godot quietly rename one of them and left two nodes a `get_node` could
+	# not tell apart. The world probe passed throughout because it holds the reference rather than
+	# looking the name up — a name clash is invisible to every check that does not use the name.
+	# (Codex caught it.)
+	body.name = "TreeTrunkColliders"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	add_child(body)
+	tree_trunks = body
+	var shapes: Dictionary = {}
+	for index: int in list.size():
+		var tree: Array = list[index]
+		var scale: float = float(tree[2])
+		var bucket: float = snappedf(scale, 0.1)
+		var model: String = str(reused.get(index, ""))
+		var unit: float = float(REUSED_TRUNK_RADIUS.get(model, PLACEHOLDER_TRUNK_RADIUS))
+		# One shape per (what the tree is, how big it is): three kinds across eleven buckets is at
+		# most 33 shapes for 9,776 trees, and still no collider needs scaling.
+		var key := "%s|%.1f" % [model, bucket]
+		if not shapes.has(key):
+			var shape := CylinderShape3D.new()
+			shape.radius = unit * bucket
+			shape.height = 3.2 * bucket
+			shapes[key] = shape
+		# The trunk mesh spans -1.6 to 1.6 about its own middle and is placed 1.6 of scale above
+		# the ground sample, so its foot sits on the ground and its middle is 1.6 of scale up.
+		# **The collider is raised by the BUCKET, not by the tree's own scale**, so that its foot
+		# lands exactly on the ground: a shape 3.2 of bucket tall hung 1.6 of scale up floats or
+		# buries itself by 1.6 times the rounding, which measured 8 cm at the extremes and was
+		# caught by the world probe's foot check. The cost of agreeing with the shape instead is
+		# that a trunk collider can be up to 5% shorter or taller than the trunk drawn, which at
+		# 3.2 m is a few centimetres at the top of a tree and nothing a player can reach.
+		var at: Vector3 = on_ground(float(tree[0]), float(tree[1]), -0.15)
+		var collider := CollisionShape3D.new()
+		collider.shape = shapes[key]
+		collider.position = at + Vector3.UP * 1.6 * bucket
+		body.add_child(collider)
 
 
 ## The mountains are the wall of the map: they rise outside the west and north-west edges.

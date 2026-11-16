@@ -84,7 +84,7 @@ func _run() -> void:
 		"street": _street, "long_walk": _long_walk, "enter": _enter, "plans": _plans,
 		"shut_tall": _shut_tall, "stations": _stations, "rooftop": _rooftop, "same_picture": _same_picture,
 		"flight": _flight, "japanese": _japanese, "neighbours": _neighbours, "businesses": _businesses, "kinds": _kinds, "cuts": _cuts,
-		"kerbs": _kerbs,
+		"kerbs": _kerbs, "trees": _trees,
 	}
 	for label: String in scenarios:
 		if not only.is_empty() and not only.has(label): continue
@@ -1848,3 +1848,109 @@ func _kerbs() -> void:
 			inside.append("box %d by %.2f m" % [index, -room])
 	_check(inside.is_empty(), "no building stands inside a built footway: %d buildings tested, deepest %.2f m%s" % [
 		boxes.size(), -deepest, "" if inside.is_empty() else "; INSIDE: " + ", ".join(inside)])
+
+
+## The trees are solid, and only their trunks are. Until 2026-11-16 a player walked through all
+## 9,776 of them: they were two MultiMeshes with no body or shape at all, and every check we had
+## passed the whole time, because nothing asked. A pass on a suite that does not ask a question
+## is not an answer to it.
+##
+## This asks it four ways, and the last two are the ones that matter: a count and a position can
+## both be right while the body sits on a layer nothing collides with, so it ends by firing an
+## actual ray at a trunk and demanding the trunk stop it.
+func _trees() -> void:
+	var trees: Array = map.data.get("trees", [])
+	var body: StaticBody3D = map.tree_trunks
+	# The name is printed from the node, not written in here: the body was once called TreeTrunks,
+	# which is also the visual MultiMesh's name, and a hard-coded string in this message would
+	# have gone on reporting the old name after the clash was fixed.
+	_check(body != null, "the trees have a collision body at all: %s" % (body.name if body != null else "NOTHING - every tree is walk-through"))
+	if body == null: return
+	var shapes: Array[CollisionShape3D] = []
+	for child: Node in body.get_children():
+		var collider := child as CollisionShape3D
+		if collider != null: shapes.append(collider)
+	_check(shapes.size() == trees.size(), "one trunk collider for every tree: %d colliders for %d trees" % [shapes.size(), trees.size()])
+	_check(body.collision_layer == 1 and body.collision_mask == 0, "it is on the world's own layer as Solids is: layer %d, mask %d" % [body.collision_layer, body.collision_mask])
+
+	# Every collider over its own tree, and standing on the ground rather than buried or floating.
+	# Checked against the exported list the meshes were placed from, so a collider built from a
+	# second pass over the same trees shows up here as a drift rather than as nothing.
+	var worst_across := 0.0
+	var worst_foot := 0.0
+	var astray := 0
+	for i: int in mini(shapes.size(), trees.size()):
+		var tree: Array = trees[i]
+		var collider: CollisionShape3D = shapes[i]
+		var across: float = Vector2(collider.position.x, collider.position.z).distance_to(Vector2(float(tree[0]), float(tree[1])))
+		worst_across = maxf(worst_across, across)
+		if across > 0.01: astray += 1
+		var shape := collider.shape as CylinderShape3D
+		if shape == null: continue
+		var foot: float = collider.position.y - shape.height * 0.5
+		worst_foot = maxf(worst_foot, absf(foot - map.on_ground(float(tree[0]), float(tree[1]), -0.15).y))
+	# A body and its shapes join the physics space on the next physics step, not when they are
+	# added, so a ray fired in the same frame they were built passes through everything and
+	# reports an empty world. This probe builds the map and runs its groups without necessarily
+	# having stepped physics yet, which is exactly how all 21 rays below first came back "hit
+	# nothing" against 9,776 colliders that were provably there and in the right places.
+	await physics_frame
+	await physics_frame
+	_check(astray == 0 and worst_across <= 0.01, "every collider stands over its own tree: worst %.3f m across, %d astray" % [worst_across, astray])
+	# NOT "on the ground": the trunk mesh is deliberately sunk 0.15 m so its base does not float on
+	# uneven ground, and the collider is placed on that same sunk datum — Codex's native read of
+	# the live scene reports the collider bottom at -0.150 m, which is correct and not a fault.
+	# What this asserts is that collider and mesh share the datum, so the wording says that.
+	_check(worst_foot <= 0.01, "and its foot sits on the same sunk datum as the trunk mesh (0.15 m under the sampled ground, as the mesh is), so collider and tree agree: worst %.3f m" % worst_foot)
+
+	# The ray. Twenty trees spread through the list, each shot at from just outside its own trunk
+	# towards its axis at a walking height of 1.0 m above its foot. The ray is kept short so a
+	# wall behind the tree cannot be what stops it, and the hit has to BE the trunks body rather
+	# than merely something. A trunk 20 cm across is a small target, which is the point: this is
+	# the check that fails if the shape is the wrong size or on the wrong layer, and neither a
+	# count nor a position would have noticed either.
+	var space: PhysicsDirectSpaceState3D = map.get_world_3d().direct_space_state
+	var fired := 0
+	var stopped := 0
+	var missed: Array[String] = []
+	var step: int = maxi(1, trees.size() / 20)
+	for i: int in range(0, mini(shapes.size(), trees.size()), step):
+		var tree: Array = trees[i]
+		var collider: CollisionShape3D = shapes[i]
+		var shape := collider.shape as CylinderShape3D
+		if shape == null: continue
+		var axis := Vector3(collider.position.x, collider.position.y - shape.height * 0.5 + 1.0, collider.position.z)
+		var query := PhysicsRayQueryParameters3D.create(axis + Vector3(shape.radius + 0.4, 0.0, 0.0), axis - Vector3(0.2, 0.0, 0.0))
+		query.collide_with_bodies = true
+		var hit: Dictionary = space.intersect_ray(query)
+		fired += 1
+		if hit.get("collider") == body: stopped += 1
+		else: missed.append("tree %d hit %s" % [i, "nothing" if hit.is_empty() else str(hit.get("collider"))])
+	_check(fired > 0 and stopped == fired, "a ray at walking height into a trunk is stopped by the trunk: %d of %d%s" % [
+		stopped, fired, "" if missed.is_empty() else "; MISSED: " + ", ".join(missed)])
+
+	# And the crown is NOT solid. A player has to be able to walk under a street tree and push
+	# through foliage; a solid crown would seal a 2 m footway. Shot horizontally through where the
+	# crown is, well above the trunk's top.
+	var through := 0
+	var blocked: Array[String] = []
+	for i: int in range(0, mini(shapes.size(), trees.size()), step):
+		var collider: CollisionShape3D = shapes[i]
+		var shape := collider.shape as CylinderShape3D
+		if shape == null: continue
+		var high := Vector3(collider.position.x, collider.position.y + shape.height * 0.5 + 1.2, collider.position.z)
+		var query := PhysicsRayQueryParameters3D.create(high + Vector3(0.0, 0.0, 1.8), high + Vector3(0.0, 0.0, 0.5))
+		var hit: Dictionary = space.intersect_ray(query)
+		through += 1
+		if hit.get("collider") == body: blocked.append("tree %d" % i)
+	_check(blocked.is_empty(), "and the crown is not solid, so foliage can be walked through and under: %d checked, %d blocked%s" % [
+		through, blocked.size(), "" if blocked.is_empty() else "; BLOCKED: " + ", ".join(blocked)])
+	print("WORLD_INFO trees: %d trunks solid, sharing %d shapes between them; the crowns are open" % [shapes.size(), _shape_kinds(shapes)])
+
+
+## How many distinct shape resources the trunks share, which is what keeps 9,776 colliders from
+## being 9,776 shapes.
+func _shape_kinds(shapes: Array[CollisionShape3D]) -> int:
+	var seen := {}
+	for collider: CollisionShape3D in shapes: seen[collider.shape] = true
+	return seen.size()

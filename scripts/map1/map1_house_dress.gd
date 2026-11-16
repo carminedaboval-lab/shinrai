@@ -334,12 +334,65 @@ static func _sun(c: Dictionary, n: Vector2) -> float:
 	return ((c.frame as Transform3D).basis * Vector3(n.x, 0.0, n.y)).z
 
 
+## The plot's things that are NOT plain boxes — a lean-to roof, a drum, a sign — each as a box
+## that contains it, so one overlap test covers them all.
+##
+## **This is the single definition, used by `_slab_free` below and by `tests/probe_gate_clear.gd`.**
+## It was written twice for a while: the check covered roofs, prisms and signs while the guard it
+## tests asked only about `blocks`, so the guard was narrower than the check and a lean-to by a
+## gate would have had a leaf hung through it with only the probe noticing. Two copies that agree
+## today are two copies that disagree later, so the check calls this now.
+##
+## Deliberately generous — a box a little larger than the thing it contains — which is the safe
+## way round for both readers: it makes the check report a near miss as a clash, and it makes the
+## guard decline a tight spot rather than build into one.
+static func shape_boxes(lean_tos: Array, drums: Array, signs: Array) -> Array:
+	var found: Array = []
+	# A lean-to: a sloped roof running `run` metres from the a-b line along `inward`, standing at
+	# `y` at that edge and rising by `pitch` over the run.
+	for roof: Dictionary in lean_tos:
+		var a: Vector2 = roof.a
+		var b: Vector2 = roof.b
+		var inward: Vector2 = roof.get("inward", Vector2.ZERO)
+		var run := float(roof.get("run", 0.0))
+		var far_a: Vector2 = a + inward * run
+		var far_b: Vector2 = b + inward * run
+		var low := minf(minf(a.x, b.x), minf(far_a.x, far_b.x))
+		var high := maxf(maxf(a.x, b.x), maxf(far_a.x, far_b.x))
+		var near_z := minf(minf(a.y, b.y), minf(far_a.y, far_b.y))
+		var far_z := maxf(maxf(a.y, b.y), maxf(far_a.y, far_b.y))
+		var base := float(roof.get("y", 0.0)) - 0.14
+		var top := float(roof.get("y", 0.0)) + run * float(roof.get("pitch", 0.0)) + 0.06
+		found.append([Vector3((low + high) * 0.5, (base + top) * 0.5, (near_z + far_z) * 0.5),
+			Vector3(maxf(high - low, 0.02), maxf(top - base, 0.02), maxf(far_z - near_z, 0.02)), Color.WHITE, false, 0.0])
+	for drum: Array in drums:
+		var radius := float(drum[1])
+		found.append([drum[0], Vector3(radius * 2.0, float(drum[2]), radius * 2.0), Color.WHITE, false, 0.0])
+	for sign: Array in signs:
+		found.append([sign[1], Vector3(float(sign[3]), float(sign[4]), 0.02), Color.WHITE, false, 0.0])
+	return found
+
+
 ## Whether a box of space on the plot has nothing of the plot's own standing in it. The wall and
 ## its pillars are passed over: they carry the wall marker in their colour's alpha, and whatever
 ## asks this question is being hung on them. Everything else — a carport post, a laundry pole, a
-## planter, a bicycle, a hedge length — counts.
+## planter, a bicycle, a hedge length — counts, and so do the plot's lean-tos, drums and signs,
+## which are tested as the boxes that contain them.
+##
+## **Signs are counted too, which was the thing worth checking before widening this.** The name
+## plate and the intercom stand on a gate pillar by design, and a leaf folds flat against that
+## same pillar, so counting signs looked likely to make the guard refuse a leaf on every plated
+## plot — a fix that quietly deletes 783 plots' gates. **Measured instead of assumed: identical,
+## 2,003 plots, 1,170 walled, 783 with a leaf, before and after.** And then measured again to
+## find out *why* it was free, because "it changed nothing" is the answer a check gives when it
+## is looking at nothing: on the plots that have gates there are **426 lean-to roofs, 0 prisms
+## and 0 signs**. The plates stopped being sign entries when the font atlas took them over, and
+## drums are shop fittings. So the live widening here is the carport roofs, and the drums and
+## signs are covered against the day a plot has one. Nothing was tested and cleared; there was
+## nothing of those two kinds to test.
 static func _slab_free(c: Dictionary, centre: Vector3, size: Vector3) -> bool:
-	for entry: Array in (c.blocks as Array):
+	var others: Array = (c.blocks as Array) + shape_boxes(c.lean_tos as Array, c.drums as Array, c.signs as Array)
+	for entry: Array in others:
 		if absf(float((entry[2] as Color).a) - 0.5) < 0.01: continue
 		var at: Vector3 = entry[0]
 		var theirs: Vector3 = entry[1]
@@ -808,6 +861,31 @@ static func _fixtures(c: Dictionary) -> void:
 						_on_plan(c, over, floor_y + 1.45, floor_y + 2.05, CABINET)
 						keep.append(at.grow(0.5))
 						c.features["kitchen"] = true
+						# The counter's own description, for anything that wants to stand something
+						# on it. Codex's condition for the cafe-craft adapter is exactly this: the
+						# real frame, support rectangle, top Y, wall direction and owned block
+						# indices — **"do not identify it by matching box sizes"**, because `_place`
+						# may find no room at all and a size match would then pick up some other
+						# cabinet and call it the counter.
+						#
+						# The range is the three blocks just appended — cabinet, steel worktop,
+						# overhead cupboard, in that order and with nothing between them. That is an
+						# implicit coupling, so `tests/probe_cafe_counter.gd` asserts the first block
+						# of the range really is the cabinet at this rectangle rather than trusting
+						# the arithmetic.
+						#
+						# `headroom` is the number an adapter actually needs: the clear height
+						# between the worktop and the cupboard over it, which decides whether a
+						# machine fits under it. Everything is in the plot's own plan space, as
+						# every other descriptor here is; site space adds the kit's own L0 (0.15),
+						# which is how a 0.86 top reads as 1.01 and a 1.45 cupboard as 1.60.
+						(c.counters as Array).append({
+							"rect": at, "worktop": at.grow(0.01), "to_wall": to_wall,
+							"floor": floor_y, "level": level,
+							"top": floor_y + 0.86, "cupboard_bottom": floor_y + 1.45,
+							"headroom": 0.59, "cupboard": over,
+							"from": (c.blocks as Array).size() - 3, "to": (c.blocks as Array).size(),
+						})
 				"washitsu":
 					# Tatami on the floor, and the closet (oshiire) behind sliding panels.
 					_on_plan(c, rect.grow(-0.02), floor_y, floor_y + 0.012, TATAMI)
@@ -1558,17 +1636,80 @@ static func _words(c: Dictionary, text: String, centre: Vector3, yaw: float, wid
 ## other building stands on, and not where the road runs along the wall itself.
 static func _spot(c: Dictionary, cursor: Dictionary, wide: float, deep: float, first: int) -> float:
 	var size: Vector2 = c.size
-	if float(c.drop) > 0.0 or float(c.road_gap) < 0.9: return NAN
+	if float(c.drop) > 0.0 or float(c.road_gap) < 0.9:
+		return _no_spot(c, wide, deep, "the plot drops %.2f m" % float(c.drop) if float(c.drop) > 0.0 else "the road runs %.2f m from the wall" % float(c.road_gap))
+	var narrow := 0
+	var blocked := 0
+	var on_pavement := 0
 	for side: int in [first, -first]:
 		var from: float = cursor[side]
 		var x := from + float(side) * wide * 0.5
-		if x - wide * 0.5 < 0.12 or x + wide * 0.5 > size.x - 0.12: continue
+		if x - wide * 0.5 < 0.12 or x + wide * 0.5 > size.x - 0.12:
+			narrow += 1
+			continue
 		var good := true
 		for p: Vector2 in [Vector2(x - wide * 0.5, -deep), Vector2(x + wide * 0.5, -deep), Vector2(x, -deep * 0.5)]:
 			if not _free(c, p, false) or absf(_gy(c, p) + 0.03) > 0.12: good = false
-		if not good: continue
+		if not good:
+			blocked += 1
+			continue
+		# And it must not stand in a built pavement. `_free` asks about other buildings and the
+		# ground PICTURE's roads; neither it nor anything else here asked the native footway, so a
+		# fitting could be placed inside a real pavement and nothing noticed. Codex found the
+		# vending cabinet at plot 4385 doing it, 19.18 cm in by its own envelope.
+		#
+		# **In `_spot` rather than in the vending branch, and the blast radius was measured before
+		# choosing that:** of 98 fittings the city places, only 10 stand where a footway is built
+		# at all, and exactly 1 intrudes. So guarding every fitting changes one placement today and
+		# guards the rest as more streets are built, where a vending-only guard would have been a
+		# fix that reads as the whole problem solved. `_free` itself is untouched — this is an extra
+		# test on the candidate patch, not a change to what "free" means.
+		if not _footway_clear(c, x, wide, deep):
+			on_pavement += 1
+			continue
 		cursor[side] = from + float(side) * (wide + 0.12)
+		# Recorded, not guarded. `_free` asks about buildings and the ground picture and **never
+		# asks the native footway**, so a fitting can be placed standing in a built pavement and
+		# nothing notices — Codex found the existing cabinet at plot 4385 doing exactly that, 19.18
+		# cm into the 0.9 m footway of `homes lane 85 b 2`. Before narrowing the guard this records
+		# every patch actually taken, so the size of the problem can be counted first: a guard
+		# added for one fitting that should have covered all of them is a fix that reads as done.
+		if c.has("placed"):
+			(c.placed as Array).append({"what": str(c.get("placing", "")), "x": x, "wide": wide, "deep": deep, "side": side})
 		return x
+	return _no_spot(c, wide, deep, "both sides used up or blocked (%d ran off the %.2f m frontage, %d stood on something or on a slope, %d stood in a built footway)" % [narrow, size.x, blocked, on_pavement])
+
+
+## Whether the candidate patch keeps out of a built pavement, asked through the game's own query
+## so this and the house rules cannot disagree about where a footway's back is.
+##
+## INF means no footway is built there, which is most of this city — 2,181 m of 35,028 m of road
+## has real kerbs — and **INF is not clearance**: a frontage with no pavement cannot conflict with
+## one, so those samples are skipped rather than counted as room. The patch `_spot` reserves is
+## deliberately larger than the prop that goes in it, so testing the patch is the conservative
+## side of the question.
+static func _footway_clear(c: Dictionary, x: float, wide: float, deep: float) -> bool:
+	var map: Object = c.world.get("map")
+	if map == null or not map.has_method("footway_gap"): return true
+	for along: float in [-0.5, 0.0, 0.5]:
+		var at: Vector3 = (c.frame as Transform3D) * Vector3(x + along * wide, 0.0, -deep)
+		var gap: float = float(map.footway_gap(at))
+		if is_inf(gap): continue
+		if gap < 0.0: return false
+	return true
+
+
+## Records what the frontage could not fit, and why, then returns NAN as before.
+##
+## Every caller of `_spot` turns a NAN into `continue`, so until now a fitting a trade asked for
+## just failed to exist, in silence, on any plot too tight or too busy for it. That is how the
+## rice and liquor shop ended up with no vending machine while the trade table says it has one —
+## found only by counting the machines in the city, not by any check. The record costs nothing
+## when everything fits and makes the whole city's shortfall countable when it does not.
+## `c.placing` is set by the `out_front` loop so the note can name the thing rather than its size.
+static func _no_spot(c: Dictionary, wide: float, deep: float, why: String) -> float:
+	if c.has("unplaced"):
+		(c.unplaced as Array).append({"what": str(c.get("placing", "")), "wide": wide, "deep": deep, "why": why})
 	return NAN
 
 
@@ -1743,6 +1884,12 @@ static func _shop_front(c: Dictionary) -> void:
 			pieces.append("window display")
 
 	for item: String in trade.get("out_front", []):
+		# What is being placed, so `_spot` can say what it refused rather than returning a bare
+		# NAN that every branch turns into `continue`. A trade asks for its fittings and the ones
+		# that do not fit vanish with nothing said anywhere — which is how the rice and liquor
+		# shop came to have no vending machine while its trade table says it should, and nobody
+		# knew until someone counted the machines in the city.
+		c["placing"] = item
 		match item:
 			"menu board":
 				var x := _spot(c, cursor, 0.66, 0.42, roomy)
@@ -1844,6 +1991,15 @@ static func _shop_front(c: Dictionary) -> void:
 				var x := _spot(c, cursor, 1.04, 0.72, roomy)
 				if is_nan(x): continue
 				var foot := _gy(c, Vector2(x, -0.3))
+				# Recorded before the boxes are made, so `from`/`to` bracket exactly this cabinet
+				# and nothing else. An adapter swapping in the original model takes these blocks
+				# away by index rather than hunting for boxes of about the right size near the
+				# front — the guessing that was wrong three times running on the gate leaves.
+				# `out` and `deep` are the procedural cabinet's own figures: the original scene is
+				# 0.669 m deep against this 0.56, so it needs a different `out` and a wider guard
+				# than the 0.72 passed to `_spot` above. Both are the adapter's business, not the
+				# cabinet's, and neither is changed here.
+				var vending_from: int = (c.blocks as Array).size()
 				_on_wall(c, front, x, 0.30, foot + 0.915, 1.0, 1.83, 0.56, APPLIANCE, true)
 				_on_wall(c, front, x, 0.61, foot + 1.69, 1.0, 0.28, 0.06, board)
 				_on_wall(c, front, x, 0.61, foot + 0.26, 1.0, 0.52, 0.06, board)
@@ -1852,6 +2008,21 @@ static func _shop_front(c: Dictionary) -> void:
 				for y: float in [0.80, 1.15]:
 					_on_wall(c, front, x, 0.61, foot + y, 0.88, 0.015, 0.04, APPLIANCE)
 					for n: int in 6: (c.drums as Array).append([Vector3(x - 0.35 + float(n) * 0.14, foot + y + 0.0075 + 0.06, -0.61), 0.033, 0.12, 6, DISHES[(n + int(y * 10.0)) % DISHES.size()]])
+				# `x` along the front, `out` the cabinet's middle from the face, `foot` the ground
+				# at it, and the half-open block range it occupies. The sample cans are `drums`,
+				# not blocks, so they are counted here as well: an adapter that removed only the
+				# blocks would leave twelve little cylinders hanging in the air where the cabinet
+				# used to be, which is exactly the sort of leftover nobody photographs.
+				(c.vending as Array).append({
+					"x": x, "out": 0.30, "foot": foot, "wide": 1.0, "tall": 1.83, "deep": 0.56,
+					"from": vending_from, "to": (c.blocks as Array).size(),
+					# `drums_from`/`drums_to` are a half-open range like `from`/`to` above. The end
+					# was called `drums` at first and Codex read it, reasonably, as a count of
+					# twelve rather than an exclusive end index — which happened to be the same
+					# number here and so would have agreed by accident. A field whose name invites
+					# the wrong reading is a bug waiting for a plot with a different can count.
+					"drums_from": (c.drums as Array).size() - 12, "drums_to": (c.drums as Array).size(),
+				})
 		pieces.append(item)
 
 
