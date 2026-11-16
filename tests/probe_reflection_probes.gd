@@ -48,6 +48,12 @@ func _run() -> void:
 			"ONCE" if probe.update_mode == ReflectionProbe.UPDATE_ONCE else "ALWAYS", probe.max_distance])
 
 	_check(probes.size() > 0, "reflection probes exist in the scene at all: %d" % probes.size())
+	# **Godot's reflection atlas holds 32.** Past that the renderer writes "Maximum amount of
+	# reflection probes in use (32) may have been exceeded, reflections will not display
+	# properly" to stderr and the probes stop working — so a count over the cap is worse than
+	# having none, and it is silent unless somebody reads that channel. 45 of them shipped for
+	# several hours before this check existed.
+	_check(probes.size() <= 32, "the count is inside Godot's reflection atlas of 32, or they break: %d" % probes.size())
 	_check(int(map.reflection_probe_count) == probes.size(), "the count the builder reports matches the nodes present: %d against %d" % [
 		int(map.reflection_probe_count), probes.size()])
 	print("RPROBE_DONE passed=%d failed=%d" % [passed, failed])

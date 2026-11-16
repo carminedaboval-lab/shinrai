@@ -19,6 +19,9 @@ const ShopRowBoards := preload("res://scripts/map1/map1_shop_row_boards.gd")
 const Fuel := preload("res://scripts/map1/map1_fuel.gd")
 const CarPark := preload("res://scripts/map1/map1_car_park.gd")
 const Plaza := preload("res://scripts/map1/map1_plaza.gd")
+## Preloading the planting module costs nothing: it preloads no asset itself, fetching the iris
+## only inside `install`, after the flag.
+const PlazaPlanting := preload("res://scripts/map1/map1_plaza_planting.gd")
 const CurveMirrors := preload("res://scripts/map1/map1_curve_mirrors.gd")
 var curve_mirrors: Node3D
 const Street := preload("res://scripts/map1/map1_street.gd")
@@ -94,6 +97,7 @@ var tree_trunk_colliders := true
 ## flat sky. Set false to compare. See `_reflection_probes`.
 var reflection_probes := true
 var reflection_probe_count := 0
+var reflection_probes_wanted := 0   # how many the streets asked for, before the atlas cap
 ## Original Mori craft at approved coffee188 only. Direct and World lifecycle
 ## checks passed. Disabled means no craft/helper load; enabled props belong to
 ## the FULL house and are removed by its normal demotion. Capture reads this flag:
@@ -107,10 +111,30 @@ var reflection_probe_count := 0
 ## Its capture fixture reads this flag and deliberately never sets it, so a future capture needs
 ## it on again — set it for that run and put it back, rather than leaving it true.
 var original_cafe_craft := false
-## How far apart probes sit along a street. 48 m boxes overlapping at 40 m means a window
-## anywhere on a built street is fully inside at least one of them, which is what a reflection
-## test needs before it can say anything about the glass.
-const PROBE_EVERY := 40.0
+## Iris in the shop-row tree pit opposite coffee 188, the agreed planting prototype.
+## **Default off**: nothing is loaded while it is false, and no plant enters Map 1 until the
+## owner says so. The iris itself is CC0 and verified, unlike the two AI-generated candidates
+## it was chosen over — see `map1_plaza_planting.gd`.
+var plaza_planting := false
+var plaza_planting_report: Dictionary = {}
+## How far apart probes sit along a street, and how big each box is.
+##
+## **Godot's reflection atlas holds 32 probes.** At 40 m spacing this made 45 and the renderer
+## said so in stderr — "Maximum amount of reflection probes in use (32) may have been exceeded,
+## reflections will not display properly" — which means the probes I added to improve
+## reflections were breaking them instead, on every capture since. It was in the error channel
+## of runs whose output I was reading for other things, which is the third time today that
+## channel has held the answer.
+##
+## 60 m spacing with 72 m boxes keeps the overlap that Codex's experiment needs (a pane must sit
+## fully inside one probe) while staying under the limit. The boxes are coarser, so the parallax
+## correction is less exact at the edges — that is the price of the cap, and the alternative is
+## raising `rendering/reflections/reflection_atlas/reflection_count` in project settings, which
+## is a whole-game change and other sessions' business as much as mine.
+const PROBE_EVERY := 60.0
+const PROBE_BOX := 72.0
+## Godot's reflection atlas. Going past it does not degrade — it stops the probes working.
+const PROBE_LIMIT := 32
 ## For each collision shape of `solids`, in order: the box (its place in data.boxes) it is.
 var shape_box := PackedInt32Array()
 var _box_mesh: Array[MultiMesh] = []
@@ -159,6 +183,10 @@ func _ready() -> void:
 	_build_street_edges()      # after the world: a lowered kerb goes where a house's gate really is
 	CarPark.install(self)      # the ground of a coin car park in a gap of a shop row
 	Plaza.install(self)        # the paving and tree pits of a plaza along a built road
+	# Iris in one of those pits, off by default: with the flag false nothing is called and the
+	# plant is never loaded. See `map1_plaza_planting.gd` for why the iris and not the other two.
+	if plaza_planting:
+		plaza_planting_report = PlazaPlanting.install(self, self)
 	if with_world: ShopRowBoards.install(self)
 	curve_mirrors = CurveMirrors.install(self)   # at blind lane corners, clear of gates and lowered kerbs
 	if with_player: _spawn_player()
@@ -196,6 +224,13 @@ func _build_sky() -> void:
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	# **This number does nothing as things stand, and that is worth knowing.** Dropped to 0.3 for
+	# a test, the same camera rendered byte for byte identical — not only the windows but the
+	# sunlit wall, the shaded wall and the asphalt, all unchanged to a tenth of a level. With
+	# `ambient_light_source = AMBIENT_SOURCE_SKY` and full sky contribution the ambient comes
+	# from the sky's own radiance and this multiplier is inert. So the hypothesis that ambient at
+	# 0.9 was lighting every interior was built on a knob that is not connected; testing it means
+	# changing the sky contribution or the sky's energy, not this.
 	environment.ambient_light_energy = 0.9
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.ssao_enabled = true
@@ -247,6 +282,7 @@ func _build_sky() -> void:
 ## rendered a single time at build and then costs only its lookup.
 func _reflection_probes() -> void:
 	var made := 0
+	var wanted := 0
 	for street: Node3D in street_edges:
 		var edge: Dictionary = street.get_meta("edge", {})
 		if edge.is_empty(): continue
@@ -272,12 +308,21 @@ func _reflection_probes() -> void:
 			length += Vector2(float(p[0]), float(p[1])).distance_to(Vector2(float(q[0]), float(q[1])))
 		var count: int = maxi(int(round(length / PROBE_EVERY)), 1)
 		for i: int in count:
+			wanted += 1
+			# **Hard cap, not a spacing that happens to fit.** Tuning the spacing until the count
+			# lands under 32 works until the next street is built, and then it breaks silently in
+			# a channel nobody reads. Past the cap the probes simply stop being made: coverage
+			# thins at the far end of the city instead of reflections failing everywhere.
+			if made >= PROBE_LIMIT: continue
 			var along: float = length * (float(i) + 0.5) / float(count)
 			var here: Vector3 = street.at(along, 0.0)
 			_street_probe(here, made)
 			made += 1
 		continue
 	reflection_probe_count = made
+	reflection_probes_wanted = wanted
+	if wanted > made:
+		push_warning("Map 1: %d street reflection probes wanted, %d built — Godot's atlas holds %d. Widen PROBE_EVERY or raise rendering/reflections/reflection_atlas/reflection_count." % [wanted, made, PROBE_LIMIT])
 
 
 ## One probe over the street at `here`.
@@ -287,7 +332,7 @@ func _street_probe(here: Vector3, index: int) -> void:
 		probe.update_mode = ReflectionProbe.UPDATE_ONCE
 		# Tall enough for a two-storey frontage and wide enough to take in both sides of the
 		# street, which is what a window on one side should be showing.
-		probe.size = Vector3(48.0, 14.0, 48.0)
+		probe.size = Vector3(PROBE_BOX, 14.0, PROBE_BOX)
 		probe.origin_offset = Vector3.ZERO
 		probe.max_distance = 80.0
 		probe.enable_shadows = false

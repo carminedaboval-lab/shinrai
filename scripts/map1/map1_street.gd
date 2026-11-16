@@ -1850,8 +1850,15 @@ func _drop_landing(start: Vector3, boxes: Array) -> Array:
 				var run := Vector3(0.0, 0.0, 1.0) if str(local_face[0]) in ["left", "right"] else Vector3(1.0, 0.0, 0.0)
 				wall += ((plan.frame as Transform3D).basis * run) * moved
 				opening_slid = true
-		best = span
-		found = [Vector3(wall.x, y, wall.z), index, "house" if native else "box", span, limited_here, opening_slid]
+		# **Re-measure after the slide.** `span` was taken before `_slide_clear` moved the landing
+		# along the wall, so for the six cables that slid it described a distance they no longer
+		# had: the log reported a stale figure, the nearest-building comparison used it, and a
+		# slide could push a landing past DROP_REACH with the reach test already behind it.
+		# Codex found this reading the source and wrote the correction rather than applying it.
+		var final_span := Vector2(wall.x - start.x, wall.z - start.z).length()
+		if final_span > DROP_REACH or final_span >= best: continue
+		best = final_span
+		found = [Vector3(wall.x, y, wall.z), index, "house" if native else "box", final_span, limited_here, opening_slid]
 	return found
 
 

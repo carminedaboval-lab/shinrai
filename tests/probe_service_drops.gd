@@ -143,6 +143,22 @@ func _run() -> void:
 	var slid := 0
 	for street: Node3D in map.street_edges: slid += int(street.opening_slides)
 	print("DROP_INFO %d landings slid along the wall to miss a window" % slid)
+	# **The check that would have caught the stale span.** Each record claims a span; the same
+	# record carries the pole and the landing it was measured between. They must agree. They did
+	# not for the six cables that slid along a wall, because the span was taken before the slide
+	# moved the landing — Codex found that by reading the source, where no aggregate could show
+	# it: the medians and extremes are set by other cables entirely and did not move.
+	var stale := 0
+	var worst_gap := 0.0
+	for street: Node3D in map.street_edges:
+		for record: Dictionary in (street.service_drop_log as Array):
+			var pole: Vector3 = record.get("pole", Vector3.ZERO)
+			var landing: Vector3 = record.get("landing", Vector3.ZERO)
+			var actual: float = Vector2(landing.x - pole.x, landing.z - pole.z).length()
+			var gap: float = absf(actual - float(record.get("span", 0.0)))
+			worst_gap = maxf(worst_gap, gap)
+			if gap > 0.005: stale += 1
+	_check(stale == 0, "every logged span equals the distance between the pole and landing it names: %d stale, worst %.3f m" % [stale, worst_gap])
 	print("DROP_INFO the street module built %d drops across %d edges" % [built, with_drops])
 	print("DROP_INFO %d poles could reach something; %d got a drop, so %d were refused by the height and bracket rules" % [
 		fed, built, fed - built])
