@@ -559,6 +559,63 @@ func _run() -> void:
 		if not _triangles_near(look, look, disc).is_empty(): broth_seen += 1
 	_check(broth_seen == Fitout.POTS.size(), "and there is broth in both to look at: %d of %d" % [broth_seen, Fitout.POTS.size()])
 
+	# ---- does the cost report see the appended channel? ----
+	#
+	# **It did not, and nothing in this file noticed.** The appended timber channel landed while
+	# `house_kit`'s cost report still summed the shell, the doors and the panes alone, so this house
+	# reported the same 3624 triangles whether or not it carried 924 of real cabinet timber. Codex
+	# found it by comparing the reported delta against the emitted delta, which is the only
+	# comparison that could have: every number the report produced agreed with every other one.
+	#
+	# So that is the comparison here. The same spec builds twice, once with `appended` erased, and
+	# the house's own reported total is set against the triangles it really emits. Nothing in the
+	# first check trusts 924 — the two measurements are compared with each other, and 924 is pinned
+	# separately as Codex's independently measured figure.
+	var bare: Dictionary = spec.duplicate()
+	bare.erase("appended")
+	var bare_look: Node3D = HouseKit.build_look(bare)
+	root.add_child(bare_look)
+	for i: int in 2: await process_frame
+	var reported := int(look.get_meta("triangles")) - int(bare_look.get_meta("triangles"))
+	var emitted := _emitted_triangles(look) - _emitted_triangles(bare_look)
+	print("RAMEN_INFO the appended channel: %d triangles reported, %d emitted (totals %d and %d)" % [
+		reported, emitted, int(look.get_meta("triangles")), int(bare_look.get_meta("triangles"))])
+	_check(reported == emitted,
+		"the cost report sees the appended timber: %d more reported against %d more emitted" % [reported, emitted])
+	_check(emitted == 924, "and that is Codex's independently measured 924: %d" % emitted)
+	_check(int(look.get_meta("appended_triangles")) == 924,
+		"the house names the channel rather than folding it into the shell's figure: %d" % int(look.get_meta("appended_triangles")))
+	bare_look.free()
+
+	# ---- the two plain tints ----
+	#
+	# **The check that was missing while three invented colours shipped.** The cream door panels and
+	# every metal member ride the shared house material, so their one surviving original property is
+	# the vertex colour. I had written `#e6e0cf`, `#b9bdc0` and `#aeb3b6` — a near-white and two
+	# light stainless greys — where the original fixture is a warm tan and a dark green-grey, which
+	# bleached the door panels and turned painted metal into chrome on the pulls, the basin, the prep
+	# top, the rims and the tap. Every check in this file read geometry, so none of them cared.
+	#
+	# The authority is `source_albedo_rgba` in Codex's member export, identical across every member
+	# of each key, and matching `midori_south_street_details.gd::_materials`. The first check names
+	# it; the next two read colour back out of the built mesh, because a right constant that never
+	# reaches a vertex is no better than a wrong one. The last is the regression guard: the three
+	# values I invented must appear on nothing.
+	var original_cream := Color("#c5b591")
+	var original_metal := Color("#404b44")
+	_check(Fitout.CREAM.is_equal_approx(original_cream) and Fitout.FIXTURE_METAL.is_equal_approx(original_metal),
+		"the fixture's two plain tints are the original's own: %s and %s" % [Fitout.CREAM.to_html(false), Fitout.FIXTURE_METAL.to_html(false)])
+	var cream_seen := _colour_count(look, original_cream)
+	var metal_seen := _colour_count(look, original_metal)
+	print("RAMEN_INFO emitted vertices at the original tints: %d cream, %d metal" % [cream_seen, metal_seen])
+	# Two cream boxes and fifteen metal ones reach the blocks channel, at 24 vertices a box.
+	_check(cream_seen >= 48, "the cream panels really emit the original's tan: %d vertices" % cream_seen)
+	_check(metal_seen >= 360, "and the metalwork the original's dark green-grey: %d vertices" % metal_seen)
+	var invented := 0
+	for wrong: Color in [Color("#e6e0cf"), Color("#b9bdc0"), Color("#aeb3b6")]:
+		invented += _colour_count(look, wrong)
+	_check(invented == 0, "and nothing is left wearing a colour I invented: %d vertices" % invented)
+
 	look.free()
 	full.free()
 
@@ -592,3 +649,37 @@ func _triangles_near(node: Node, house: Node3D, box: AABB) -> Array:
 				if box.has_point(middle): out.append(middle)
 	for child: Node in node.get_children(): out.append_array(_triangles_near(child, house, box))
 	return out
+
+
+## Every triangle a built tree really emits, across every surface of every mesh, panes included.
+## This counts what the house is, not what is opaque, because that is what a cost report claims to.
+func _emitted_triangles(node: Node) -> int:
+	var total := 0
+	var instance := node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		for s: int in instance.mesh.get_surface_count():
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty(): continue
+			var index: Variant = arrays[Mesh.ARRAY_INDEX]
+			if index != null and (index as PackedInt32Array).size() > 0:
+				total += (index as PackedInt32Array).size() / 3
+			else:
+				total += (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+	for child: Node in node.get_children(): total += _emitted_triangles(child)
+	return total
+
+
+## How many emitted vertices carry `want`, anywhere in a built tree. Within 1/255 per channel,
+## because a committed surface may hold its colours packed to eight bits a channel.
+func _colour_count(node: Node, want: Color) -> int:
+	var total := 0
+	var instance := node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		for s: int in instance.mesh.get_surface_count():
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty() or arrays[Mesh.ARRAY_COLOR] == null: continue
+			for c: Color in (arrays[Mesh.ARRAY_COLOR] as PackedColorArray):
+				if absf(c.r - want.r) < 0.004 and absf(c.g - want.g) < 0.004 and absf(c.b - want.b) < 0.004:
+					total += 1
+	for child: Node in node.get_children(): total += _colour_count(child, want)
+	return total

@@ -549,7 +549,9 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 			panes.mesh = pane_mesh
 			panes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			house.add_child(panes)
-		house.set_meta("triangles", kit.shell.triangle_count() + glass.triangle_count())
+		var carried := _appended_triangles(spec)
+		house.set_meta("appended_triangles", carried)
+		house.set_meta("triangles", kit.shell.triangle_count() + glass.triangle_count() + carried)
 		house.set_meta("build_usec", Time.get_ticks_usec() - started)
 		return house
 
@@ -575,7 +577,7 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 	# The ridge is 0.18 m under the top of the bounds.
 	home.bounds = AABB(Vector3(0.0, -0.1, 0.0), Vector3(size.x, eave + rise + float(made.top) + 0.28, size.y))
 	home.roof = {"form": made.form, "ridge": made.ridge, "rise": rise, "eave": eave}
-	home.stats = _measure(home, shell.triangle_count(), Time.get_ticks_usec() - started)
+	home.stats = _measure(home, shell.triangle_count(), _appended_triangles(spec), Time.get_ticks_usec() - started)
 	return house
 
 
@@ -644,6 +646,48 @@ static func _appended(spec: Dictionary, into: ArrayMesh) -> void:
 		tool.index()
 		tool.commit(into)
 		into.surface_set_material(into.get_surface_count() - 1, group[0] as Material)
+
+
+## What `_appended` adds, counted from the same sources it reads and behind the same guards, so the
+## two cannot drift apart. Counted from the sources rather than from the committed mesh, so a house
+## reports the same appended cost whether or not its visuals were built — the contract
+## `shell.triangle_count()` already follows.
+##
+## This exists because it was missing, and the gap is worth recording. The appended channel landed
+## while the cost report still summed the shell, the doors and the panes alone, so a house carrying
+## 924 triangles of real cabinet timber reported the same 3624 as one carrying none. The geometry
+## was there; the accounting hid it. Codex caught it by comparing the reported delta against the
+## emitted delta, which is the only comparison that could have caught it: every number the report
+## produced was internally consistent. A cost report blind to a channel is worse than no report,
+## because it still reads as a measurement.
+static func _appended_triangles(spec: Dictionary) -> int:
+	var total := 0
+	for entry: Array in spec.get("appended", []):
+		if entry.size() < 3: continue
+		var source: Mesh = entry[0]
+		if source == null: continue
+		for surface: int in source.get_surface_count():
+			# `Mesh` exposes no primitive-type getter: that is `ArrayMesh`'s, while a script-extended
+			# Mesh such as `MeshArrays.Surfaces` — which is what the joinery sources are — answers
+			# through the virtual, and a `PrimitiveMesh` is triangles by construction. Ask whichever
+			# this is, and count nothing whose kind cannot be established: a strip or a fan counted
+			# as a triangle list reports a number that is simply wrong, which is the fault being
+			# fixed here, not a variant of it worth reintroducing.
+			var kind := -1
+			if source is ArrayMesh: kind = (source as ArrayMesh).surface_get_primitive_type(surface)
+			elif source is PrimitiveMesh: kind = Mesh.PRIMITIVE_TRIANGLES
+			elif source.has_method("_surface_get_primitive_type"): kind = int(source.call("_surface_get_primitive_type", surface))
+			if kind != Mesh.PRIMITIVE_TRIANGLES:
+				push_warning("interior kit: an appended surface is not a triangle list, so its cost is uncounted")
+				continue
+			var arrays: Array = source.surface_get_arrays(surface)
+			if arrays.size() <= Mesh.ARRAY_INDEX: continue
+			var vertices: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			var indexed: int = 0
+			if arrays[Mesh.ARRAY_INDEX] != null:
+				indexed = (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+			total += (indexed if indexed > 0 else vertices) / 3
+	return total
 
 
 static func _find_wall(walls: Array, id: String, level: int) -> Dictionary:
@@ -787,7 +831,7 @@ static func _door_material(colour: Color) -> StandardMaterial3D:
 
 
 ## What one house is made of, counted from the built tree.
-static func _measure(house: House, shell_triangles: int, usec: int) -> Dictionary:
+static func _measure(house: House, shell_triangles: int, appended_triangles: int, usec: int) -> Dictionary:
 	var count := {"nodes": 0, "bodies": 0, "collision_shapes": 0, "meshes": 0, "scripts": 0}
 	var queue: Array[Node] = [house]
 	while not queue.is_empty():
@@ -801,9 +845,10 @@ static func _measure(house: House, shell_triangles: int, usec: int) -> Dictionar
 	var door_triangles := 0
 	for label: String in house.doors: door_triangles += int(house.doors[label].triangles)
 	count["shell_triangles"] = shell_triangles
+	count["appended_triangles"] = appended_triangles
 	count["door_triangles"] = door_triangles
 	count["pane_triangles"] = house.windows.size() * 12
-	count["triangles"] = shell_triangles + door_triangles + house.windows.size() * 12
+	count["triangles"] = shell_triangles + appended_triangles + door_triangles + house.windows.size() * 12
 	count["doors"] = house.doors.size()
 	count["windows"] = house.windows.size()
 	count["build_usec"] = usec

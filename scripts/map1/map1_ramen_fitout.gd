@@ -212,9 +212,21 @@ const SINK_PLOT := Vector3(6.31, 0.04, 7.25)      # cabinet-local origin in plot
 const SINK_HOST := Vector3(4.030, 0.040, 3.875)   # the candidate's own host frame into plot space
 const DARKWOOD := "detail_darkwood"
 const PALEWOOD := "detail_wood"
-const CREAM := Color("#e6e0cf")
-const PULL_METAL := Color("#b9bdc0")
-const BASIN_METAL := Color("#aeb3b6")
+## **The original fixture's own two plain tints, read off the emitted export instead of guessed.**
+##
+## `detail_cream` is `#c5b591` at roughness .80 and `detail_metal` is `#404b44` at roughness .55,
+## both from `midori_south_street_details.gd::_materials` and confirmed against the
+## `source_albedo_rgba` of every member in Codex's export. I had written `#e6e0cf`, `#b9bdc0` and
+## `#aeb3b6`: a near-white and two light stainless greys. That bleached the cabinet door panels and
+## turned a dark green-grey painted metal into chrome — on the pulls, the basin, the prep top, the
+## rims and the tap, which is every metal member the fixture has. The albedo is restorable here.
+## The roughness is not, because these members ride the shared house material, and that waits on
+## the parked citywide split.
+##
+## One metal constant, not two. The pulls and the basin steel are the same `detail_metal` in the
+## original, and keeping two names for one colour is how they came to hold two wrong values.
+const CREAM := Color("#c5b591")
+const FIXTURE_METAL := Color("#404b44")
 
 ## The member this fitout must NOT carry: the original bearer, verified before removal.
 const REMOVED_BEARER := {"at": Vector3(0, .978, 0), "size": Vector3(1.714, .044, .404)}
@@ -251,9 +263,9 @@ static func cabinet_plain() -> Array:
 	var out: Array = []
 	for cx: float in [-.57, 0.0]:
 		out.append({"centre": Vector3(cx, .5725, -.201), "size": Vector3(.447, .665, .008), "colour": CREAM})
-		out.append({"centre": Vector3(cx + .1596, .6325, -.224), "size": Vector3(.012, .100, .020), "colour": PULL_METAL})
+		out.append({"centre": Vector3(cx + .1596, .6325, -.224), "size": Vector3(.012, .100, .020), "colour": FIXTURE_METAL})
 	for yy: float in [.315833333333, .5775, .839166666667]:
-		out.append({"centre": Vector3(.57, yy, -.230), "size": Vector3(.120, .012, .020), "colour": PULL_METAL})
+		out.append({"centre": Vector3(.57, yy, -.230), "size": Vector3(.120, .012, .020), "colour": FIXTURE_METAL})
 	return out
 
 
@@ -304,8 +316,8 @@ static func sink_tap() -> Array:
 	var upright := (bend.y - foot.y)
 	var reach := (bend - nose).length()
 	return [
-		[Vector3(foot.x, foot.y + upright * 0.5, foot.z), .012, upright, 12, BASIN_METAL, true, true, -1.0, Basis.IDENTITY],
-		[(bend + nose) * 0.5, .012, reach, 12, BASIN_METAL, true, true, -1.0, Basis(Vector3.FORWARD, PI * 0.5)],
+		[Vector3(foot.x, foot.y + upright * 0.5, foot.z), .012, upright, 12, FIXTURE_METAL, true, true, -1.0, Basis.IDENTITY],
+		[(bend + nose) * 0.5, .012, reach, 12, FIXTURE_METAL, true, true, -1.0, Basis(Vector3.FORWARD, PI * 0.5)],
 	]
 
 
@@ -415,7 +427,7 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		# instead would reach the same box and lose the reason it is turned.
 		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, false, PI * 0.5])
 	for piece: Dictionary in sink_metal():
-		blocks.append([piece.centre, piece.size, BASIN_METAL, false, 0.0])
+		blocks.append([piece.centre, piece.size, FIXTURE_METAL, false, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
