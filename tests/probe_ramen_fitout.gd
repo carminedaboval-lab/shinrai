@@ -296,11 +296,23 @@ func _run() -> void:
 	# rather than over the whole channel. Timber comes from `Joinery`, whose materials are
 	# ShaderMaterials; the ceramic is an ordinary StandardMaterial3D, so the two are separable
 	# without naming either.
+	# The channel now carries the rack's two shelves as well, which are Joinery timber like the
+	# cabinet's, so the cabinet's own 21 are picked out by NOT standing where a shelf stands.
 	var timber_records := 0
+	var shelf_records := 0
 	for entry: Array in appended:
-		if entry.size() >= 3 and entry[2] is ShaderMaterial: timber_records += 1
-	_check(timber_records == 21, "all TWENTY-ONE timber members reached the appended channel, cutting board included: %d" % timber_records)
-	_check(appended.size() == 31, "and the rack's ten pieces of crockery ride it too: %d records in all" % appended.size())
+		if entry.size() < 3 or not (entry[2] is ShaderMaterial): continue
+		var where: Vector3 = (entry[1] as Transform3D).origin
+		var is_shelf := false
+		for shelf: Dictionary in Fitout.rack_shelves():
+			if where.distance_to(shelf.centre as Vector3) < 0.001: is_shelf = true
+		if is_shelf: shelf_records += 1
+		else: timber_records += 1
+	_check(timber_records == 21, "all TWENTY-ONE cabinet timber members reached the appended channel, cutting board included: %d" % timber_records)
+	# **Not boxes.** I shipped these as blocks and Codex caught it: every `detail_wood` member goes
+	# through Joinery whatever its label, so a shelf is chamfered timber with grain, not a box.
+	_check(shelf_records == 2, "and the rack's two shelves are real Joinery timber, not boxes: %d" % shelf_records)
+	_check(appended.size() == 33, "with the ten pieces of crockery, thirty-three records in all: %d" % appended.size())
 	var board := 0
 	for member: Array in Fitout.sink_timber_extra():
 		if str(member[0]) == "CuttingBoard": board += 1
@@ -628,20 +640,30 @@ func _run() -> void:
 	# discard an independently measured result. So the timber is counted separately and both are
 	# asserted: ten lathes at 192 each — sixteen segments by six profile rows by two — and the 924
 	# that Codex matched attribute by attribute.
-	var timber_triangles := 0
+	var cabinet_triangles := 0
+	var shelf_triangles := 0
 	for entry: Array in spec.get("appended", []):
 		if entry.size() < 3 or not (entry[2] is ShaderMaterial): continue
 		var source: Mesh = entry[0]
 		if source == null: continue
+		var here := 0
 		for s: int in source.get_surface_count():
 			var arrays: Array = source.surface_get_arrays(s)
 			if arrays.is_empty(): continue
 			var index: Variant = arrays[Mesh.ARRAY_INDEX]
 			var count: int = (index as PackedInt32Array).size() if index != null else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-			timber_triangles += count / 3
-	print("RAMEN_INFO of that, %d triangles are timber and %d are the rack's crockery" % [timber_triangles, emitted - timber_triangles])
-	_check(timber_triangles == 924, "the timber is still Codex's independently measured 924: %d" % timber_triangles)
-	_check(emitted - timber_triangles == 1920, "and the ten lathes are 192 each: %d" % (emitted - timber_triangles))
+			here += count / 3
+		var where: Vector3 = (entry[1] as Transform3D).origin
+		var is_shelf := false
+		for shelf: Dictionary in Fitout.rack_shelves():
+			if where.distance_to(shelf.centre as Vector3) < 0.001: is_shelf = true
+		if is_shelf: shelf_triangles += here
+		else: cabinet_triangles += here
+	print("RAMEN_INFO of that, %d are cabinet timber, %d the rack's shelves, %d its crockery" % [
+		cabinet_triangles, shelf_triangles, emitted - cabinet_triangles - shelf_triangles])
+	_check(cabinet_triangles == 924, "the cabinet timber is still Codex's independently measured 924: %d" % cabinet_triangles)
+	_check(shelf_triangles == 88, "the two shelves are 44 triangles each, which is what a chamfered Joinery member costs: %d" % shelf_triangles)
+	_check(emitted - cabinet_triangles - shelf_triangles == 1920, "and the ten lathes are 192 each: %d" % (emitted - cabinet_triangles - shelf_triangles))
 	_check(int(look.get_meta("appended_triangles")) == emitted,
 		"the house names the channel rather than folding it into the shell's figure: %d" % int(look.get_meta("appended_triangles")))
 	bare_look.free()

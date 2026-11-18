@@ -349,11 +349,23 @@ const CERAMIC_TINT := Color("#dfd5b9")
 const CERAMIC_ROUGH := 0.38
 
 
-## The two shelves. Boxes in the original and boxes here, so they ride the blocks channel.
+## **The two shelves, which are not boxes.** I shipped them as blocks first, and Codex caught it:
+## `Details._b` reaches the street's `_box`, and `Joinery.applies` returns true for every
+## `detail_wood` member regardless of its label, so each shelf is a chamfered 44-triangle Joinery
+## mesh with grain UVs and the timber shader — not the 12-triangle box I gave it. That is precisely
+## the substitution the integration contract warned about for the cabinet, made again one file
+## later: "plain ShellMesh boxes would match the bounding dimensions but discard the timber bevels,
+## UVs and material response."
+##
+## So they ride the appended channel like the cabinet timber, and carry the original label and the
+## original UNSHIFTED recipe position for the grain seed. Not the plot position: the seed is
+## `(label + str(position)).hash()` as the original producer computed it, and a shelf reseeded by
+## where it now stands would be a different plank.
 static func rack_shelves() -> Array:
 	var out: Array = []
 	for y: float in [1.56, 1.95]:
-		out.append({"centre": RACK_AT + Vector3(2.385, y, 3.30), "size": Vector3(.29, .025, 1.60)})
+		var local := Vector3(2.385, y, 3.30)
+		out.append({"label": "WallRackShelf", "local": local, "centre": RACK_AT + local, "size": Vector3(.29, .025, 1.60)})
 	return out
 
 
@@ -373,10 +385,21 @@ static func rack_metal() -> Array:
 ## original producer, for the same reason the cabinet timber is: a 16-segment profile with shared
 ## smooth tangents is not something the blocks channel can approximate, and copying the profile
 ## into this file would be correct exactly until somebody edited one of the two copies.
+## **The stack pitch is 16 mm, not the original's 12.** Codex worked the dish profile out: the
+## ceramic's maximum vertical thickness is 15.368 mm at radius 55 mm, so identical coaxial dishes
+## at the original 12 mm pitch interpenetrate by up to 3.368 mm. That is an inherited defect of the
+## recipe rather than anything this port introduced, and in the original shop it was presumably
+## never looked at closely. Here the stack sits at eye level on an open rack over a wash station,
+## and five dishes merged into each other is exactly the kind of thing that reads as made by a
+## machine that never looked. 16 mm leaves 0.63 mm of separation.
+##
+## The geometry, the profile and the material are untouched; only the spacing moves, and it moves
+## deliberately and on the record rather than being preserved as a flaw out of deference.
+const DISH_PITCH := 0.016
 static func rack_crockery() -> Array:
 	var out: Array = []
 	for i: int in 5:
-		out.append(["plate", RACK_AT + Vector3(2.36, 1.573 + float(i) * .012, 2.75)])
+		out.append(["plate", RACK_AT + Vector3(2.36, 1.573 + float(i) * DISH_PITCH, 2.75)])
 		out.append(["cup", RACK_AT + Vector3(2.36, 1.963, 3.13 + float(i) * .16)])
 	return out
 
@@ -509,10 +532,8 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, bool(piece.solid), PI * 0.5])
 	for piece: Dictionary in sink_metal():
 		blocks.append([piece.centre, piece.size, FIXTURE_METAL, true, 0.0])
-	# The rack's shelves are solid; a shelf at 1.5875 is below standing height and walking through
-	# one is the same defect the fingerpost had. Its eight small brackets are not, like the pulls.
-	for piece: Dictionary in rack_shelves():
-		blocks.append([piece.centre, piece.size, RACK_WOOD, true, 0.0])
+	# The rack's shelves are real timber and reach the appended channel below, not this one. Its
+	# eight small brackets are ordinary boxes and are not solid, like the cabinet's five pulls.
 	for piece: Dictionary in rack_metal():
 		blocks.append([piece.centre, piece.size, FIXTURE_METAL, false, 0.0])
 	spec["blocks"] = blocks
@@ -551,6 +572,14 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		var source: Mesh = Joinery.member_source(board_size, (label + str(at)).hash())
 		if source == null: continue
 		appended.append([source, Transform3D(Basis.IDENTITY, SINK_HOST + at), Joinery.material(host, str(member[3]))])
+
+	# The rack's two shelves, the same way and for the same reason as the cabinet's members. They
+	# carry a collision size because a shelf at 1.5875 is below standing height and walking through
+	# one is the defect the fingerpost had; the brackets and the crockery carry none.
+	for shelf: Dictionary in rack_shelves():
+		var shelf_source: Mesh = Joinery.member_source(shelf.size, (str(shelf.label) + str(shelf.local)).hash())
+		if shelf_source == null: continue
+		appended.append([shelf_source, Transform3D(Basis.IDENTITY, shelf.centre), Joinery.material(host, PALEWOOD), shelf.size])
 
 	# **The crockery, built by the original producer rather than described again here.** One host
 	# carrying the one ceramic material, and the original `_plate` and `_cup` called once each for
