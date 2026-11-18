@@ -24,6 +24,7 @@ extends SceneTree
 
 const Blockout := preload("res://scripts/map1/map1_blockout.gd")
 const Fitout := preload("res://scripts/map1/map1_ramen_fitout.gd")
+const HouseKit := preload("res://scripts/interior_kit/house_kit.gd")
 
 ## What Codex's analytic pass predicts for the whole fitting, in plot coordinates.
 const EXPECT_MIN := Vector3(6.14, 2.20, 8.85)
@@ -158,5 +159,74 @@ func _run() -> void:
 		if absf(centre.x - loot.x) < 0.5 and absf(centre.z - loot.z) < 0.5: fouled = true
 	_check(not fouled, "nothing was put on the right-room loot marker at (5.525, 4.50)")
 
+	# ---- what the two representations actually EMIT round the vent ----
+	#
+	# Codex's review named this limit exactly: everything above is source and data evidence, and
+	# none of it builds the house. So this builds BOTH representations from the decorated spec and
+	# compares the opaque triangles they really emit in the vent's neighbourhood.
+	#
+	# **Scoped to the vent on purpose.** LOOK and FULL legitimately partition the whole house
+	# differently — LOOK merges closed door leaves into the shell and pools glazing into one Panes
+	# mesh where FULL keeps separate nodes — so a whole-house comparison would fail for reasons
+	# that have nothing to do with this component. The claim being tested is "the vent is the same
+	# in both", and that is what is tested. The wider parity question is not answered here and is
+	# not implied.
+	var look: Node3D = HouseKit.build_look(spec)
+	var full: Node3D = HouseKit.build(spec, true)
+	root.add_child(look)
+	root.add_child(full)
+	for i: int in 2: await process_frame
+	var near := AABB(EXPECT_MIN - Vector3.ONE * 0.05, (EXPECT_MAX - EXPECT_MIN) + Vector3.ONE * 0.10)
+	var look_tris := _triangles_near(look, look, near)
+	var full_tris := _triangles_near(full, full, near)
+	print("RAMEN_INFO round the vent, LOOK emits %d opaque triangles and FULL emits %d" % [look_tris.size(), full_tris.size()])
+	_check(look_tris.size() > 0, "the vent is really emitted, not merely specified: %d triangles in LOOK" % look_tris.size())
+	_check(look_tris.size() == full_tris.size(),
+		"LOOK and FULL emit the same number of triangles there: %d and %d" % [look_tris.size(), full_tris.size()])
+	# Counts can match while the geometry differs, so every triangle is paired by position.
+	var unpaired := 0
+	var taken := {}
+	for a: Vector3 in look_tris:
+		var hit := -1
+		for j: int in full_tris.size():
+			if taken.has(j): continue
+			if a.distance_to(full_tris[j]) < 0.0015:
+				hit = j
+				break
+		if hit < 0: unpaired += 1
+		else: taken[hit] = true
+	_check(unpaired == 0,
+		"and every one of them has its twin in the other, to 1.5 mm: %d without one" % unpaired)
+	look.free()
+	full.free()
+
 	print("RAMEN_DONE passed=%d failed=%d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## Centroids of every opaque triangle a built house emits inside `box`, in house-local space.
+##
+## House-local, accumulated down from the house root rather than taken through a global inverse:
+## the comparison means "are these built the same", which should not depend on where they stand.
+## Every surface of every mesh, because a reader that stops at surface 0 reports half a house.
+func _triangles_near(node: Node, house: Node3D, box: AABB) -> Array:
+	var out: Array = []
+	var instance := node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		var pane: Material = preload("res://scripts/interior_kit/window.gd").pane_material()
+		var to_house: Transform3D = house.global_transform.affine_inverse() * instance.global_transform
+		for s: int in instance.mesh.get_surface_count():
+			if instance.get_active_material(s) == pane: continue
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty(): continue
+			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var index: Variant = arrays[Mesh.ARRAY_INDEX]
+			var total: int = (index as PackedInt32Array).size() if index != null else points.size()
+			for n: int in range(0, total, 3):
+				var a: Vector3 = to_house * points[index[n] if index != null else n]
+				var b: Vector3 = to_house * points[index[n + 1] if index != null else n + 1]
+				var c: Vector3 = to_house * points[index[n + 2] if index != null else n + 2]
+				var middle := (a + b + c) / 3.0
+				if box.has_point(middle): out.append(middle)
+	for child: Node in node.get_children(): out.append_array(_triangles_near(child, house, box))
+	return out
