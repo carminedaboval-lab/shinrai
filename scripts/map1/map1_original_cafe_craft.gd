@@ -26,6 +26,22 @@ const BOUNDS := [
 	AABB(Vector3(-0.10000000149011612, 0.0, -0.06499999761581421), Vector3(0.20000000298023224, 0.08500000089406967, 0.12999999523162842))]
 
 
+## What `Details._cup` reads its materials from. It asks for `detail_ceramic` and
+## `detail_chocolate` by name off a node's `materials`, and this house has no midori street to ask.
+class CupHost extends Node3D:
+	var materials := {}
+
+
+## One of the original street's own detail materials, by its registered albedo and roughness.
+## `midori_south_street_details.gd::_materials` gives these two no texture, so these two values are
+## the whole material rather than a stand-in for one.
+static func _tint(colour: Color, roughness: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	material.roughness = roughness
+	return material
+
+
 static func install(house: Node3D, site: Dictionary, enabled: bool = false) -> Dictionary:
 	if not is_instance_valid(house) or house.is_queued_for_deletion():
 		return _fail("house missing or queued for deletion")
@@ -51,7 +67,10 @@ static func install(house: Node3D, site: Dictionary, enabled: bool = false) -> D
 		return _fail("original craft helper changed; review required")
 	var existing := house.get_node_or_null(NodePath(GROUP_NAME))
 	if existing != null:
-		if str(existing.get_meta("adapter_id", "")) != ADAPTER_ID or existing.get_child_count() != FILES.size():
+		# The two craft props plus the cup. This counted `FILES.size()` until the cup was added, so
+		# a second install would have refused its own completed subtree as incomplete — the guard
+		# would have started reporting the thing it was meant to protect as damage.
+		if str(existing.get_meta("adapter_id", "")) != ADAPTER_ID or existing.get_child_count() != FILES.size() + 1:
 			return _fail("craft name occupied or owned subtree incomplete")
 		var report: Dictionary = existing.get_meta("installation_report", {})
 		return report.duplicate(true)
@@ -90,6 +109,37 @@ static func install(house: Node3D, site: Dictionary, enabled: bool = false) -> D
 			return _fail("could not instantiate original craft: " + FILES[n])
 		node.transform = pose
 		items.append({"source":ASSET_PATH + FILES[n], "source_sha256":SOURCE_SHA256[n], "plot_pose":pose})
+
+	# **One original cup on the free worktop, beside the espresso machine.**
+	#
+	# The counter's two items are centred, so a margin is left at each end. The cup goes in the
+	# espresso side's margin, because that is where a poured coffee would be put down and that is
+	# the only reason a cup belongs anywhere in particular.
+	#
+	# **The handle is the part that has to be thought about.** `Details._cup` puts the body on the
+	# axis at radius .046 but hangs the handle at local X +.052 with a torus outer radius .029, so
+	# the cup's real envelope runs −.046 to +.081 — not the body circle. The cup is turned so its
+	# handle points away from the machine: the fragile part is not against the equipment, and the
+	# whole envelope stays over the worktop rather than overhanging an edge the body alone clears.
+	#
+	# The helper fills the cup, and that is kept deliberately. A cup beside a working espresso
+	# machine is a poured coffee, not clean stock; an empty one would be a quieter claim about the
+	# room than it looks.
+	var length: float = absf(along.x) * worktop.size.x + absf(along.y) * worktop.size.y
+	var margin: float = length * 0.5 - width * 0.5
+	var cup_at: Vector2 = worktop.get_center() + along * -(width * 0.5 + margin * 0.5)
+	var cup := Node3D.new()
+	cup.name = "OriginalCounterCup"
+	group.add_child(cup)
+	cup.transform = Transform3D(Basis(Vector3.UP, atan2(wall.x, wall.y) + PI), Vector3(cup_at.x, float(counter.top), cup_at.y))
+	var china := CupHost.new()
+	china.materials["detail_ceramic"] = _tint(Color("#dfd5b9"), 0.38)
+	china.materials["detail_chocolate"] = _tint(Color("#694c38"), 0.70)
+	details.call("_cup", china, cup, Vector3.ZERO)
+	china.free()
+	items.append({"source":"midori_south_street_details.gd::_cup", "label":"OriginalCounterCup",
+		"plot_pose":cup.transform, "body_radius_m":0.046, "handle_reach_m":0.081,
+		"margin_m":margin, "filled":true})
 	var report := {"ok":true, "installed":true, "site":TARGET, "count":items.size(), "items":items,
 		"spec_sha256":FITTED_SPEC_SHA256, "adapter_id":ADAPTER_ID,
 		"ownership":"FULL_house_child", "original_materials":true, "pastry_linear_vertex_colors":true,
