@@ -62,8 +62,53 @@ func _bucket(node: Node, frame: Transform3D, grain: float, into: Dictionary) -> 
 	for child: Node in node.get_children(): _bucket(child, frame, grain, into)
 
 
+## `--inject-split=<metres>` replaces the LOOK shell with the SAME triangles dealt between two
+## surfaces, the second surface's vertices displaced by that distance along +X. Off by default and
+## never used by an ordinary run.
+##
+## **This is a mutation test of `_bucket` itself, not a demonstration of arithmetic.** The first
+## version of this proof built its own local copies of the old and new readers and compared those,
+## which Codex correctly pointed out proves nothing about the readers actually in use: reverting
+## `_bucket` to surface 0 would not have failed a single assertion, because `_bucket` was never
+## called. This injects the fault into the real fixture and lets the real reader answer. With
+## `_bucket` hardened it must REPORT the displaced half; reverted to surface 0 it must miss it and
+## report a match, which is the false pass measured rather than inferred.
+func _inject(mesh: Mesh, shift: float) -> ArrayMesh:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var triangles := index.size() / 3
+	var cut := triangles / 2
+	var out := ArrayMesh.new()
+	for half: int in 2:
+		var from: int = 0 if half == 0 else cut
+		var to: int = cut if half == 0 else triangles
+		var part := PackedInt32Array()
+		for t: int in range(from, to):
+			part.append(index[t * 3])
+			part.append(index[t * 3 + 1])
+			part.append(index[t * 3 + 2])
+		# Surface 1 gets its own vertex array, moved. Only the triangles its own indices name are
+		# therefore displaced; surface 0 keeps the originals untouched.
+		var points := PackedVector3Array(arrays[Mesh.ARRAY_VERTEX])
+		if half == 1:
+			for i: int in points.size(): points[i] = points[i] + Vector3(shift, 0.0, 0.0)
+		var copy: Array = []
+		copy.resize(Mesh.ARRAY_MAX)
+		copy[Mesh.ARRAY_VERTEX] = points
+		copy[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
+		copy[Mesh.ARRAY_COLOR] = arrays[Mesh.ARRAY_COLOR]
+		copy[Mesh.ARRAY_INDEX] = part
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, copy)
+	out.surface_set_material(0, mesh.surface_get_material(0))
+	out.surface_set_material(1, mesh.surface_get_material(0))
+	return out
+
+
 func _run() -> void:
 	var plans: Array[int] = [1650, 1981, 2189]
+	var inject := 0.0
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--inject-split="): inject = float(argument.substr(15))
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--plans="):
 			plans = []
@@ -81,6 +126,21 @@ func _run() -> void:
 		var full: Node3D = HouseKit.build(plan.spec, true)
 		var look: Node3D = HouseKit.build_look(plan.spec)
 		var twin: Node3D = HouseKit.build_look(plan.spec)
+		if inject > 0.0:
+			# **Both** houses are split the same way, and only the outside-only one's SECOND
+			# surface is moved. That is what makes this a false-pass test rather than a
+			# missing-triangle test: surface 0 is then byte-identical between the two, so a
+			# surface-0-only reader sees two matching houses and says so, while an all-surface
+			# reader sees the displaced half. Splitting only one house would have failed either
+			# reader, for the wrong reason, and would have proved nothing.
+			# The twin is moved exactly as the outside-only house is, so the repeatability check
+			# stays green and the ONLY thing this injection disturbs is the full-against-outside
+			# comparison under test.
+			for pair: Array in [[full, 0.0], [look, inject], [twin, inject]]:
+				var shell := (pair[0] as Node3D).get_node_or_null("ShellMesh") as MeshInstance3D
+				if shell != null and shell.mesh != null and shell.mesh.get_surface_count() == 1:
+					shell.mesh = _inject(shell.mesh, float(pair[1]))
+			print("BOTH_INFO plan %d: both houses split in two; the outside-only house's surface 1 moved %.3f m. Surface 0 is identical between them." % [index, inject])
 		for one: Node3D in [full, look, twin]:
 			root.add_child(one)
 			one.global_position = Vector3(3000.0, 0.0, 3000.0)

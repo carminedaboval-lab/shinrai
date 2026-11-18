@@ -10,11 +10,29 @@ extends SceneTree
 ## I did this for the cable-span bug — deliberately put it back and watched four stale records
 ## return — and then skipped it here. Codex asked for it by name.
 ##
-## So this builds a real house, makes a copy of its shell whose triangles are divided between TWO
-## surfaces with no triangle added or lost, and runs both readers over it:
+## **CORRECTION, 2026-11-18, after Codex reviewed this file.** What follows is a demonstration of
+## counting arithmetic and material precedence on a manufactured partition. It does NOT exercise
+## the hardened acceptance functions: the two readers below are LOCAL reimplementations, and
+## reverting `probe_map1_world.gd`, `probe_house_both_ways.gd` or `probe_house.gd` to surface 0
+## would not fail a single assertion here, because none of their functions is called. The original
+## header claimed the old reader was reproduced "verbatim" and that the new one is "the reader the
+## probes use". Both overstated it — the historical `probe_house.gd` used
+## `surface_get_array_index_len(0)` where this uses `surface_get_arrays()` and a null check.
 ##
-##   * the OLD reader, surface 0 only, is reproduced here exactly as it was before the change;
-##   * the NEW reader is the all-surface one the probes now use.
+## The real mutation test lives in `probe_house_both_ways.gd --inject-split=<metres>`, which
+## injects the fault into the actual fixture and lets the actual `_bucket` answer. Measured there:
+## hardened, it sees 8,188 triangles and reports the 4,192-triangle fault; reverted to surface 0 it
+## sees 4,922 and reports 944 — 60% of the house and a fault 4.4 times too small.
+##
+## This file is kept because the arithmetic and the material-override precedence are worth having
+## on their own, but its result should be described as **local count, partition and
+## material-override checks on house 1650**, never as proof that the owned readers detect a split.
+##
+## It builds a real house, makes a copy of its shell whose triangles are divided between TWO
+## surfaces with no triangle added or lost, and runs both local readers over it:
+##
+##   * a surface-0-only reader, of the kind the probes used to have;
+##   * an all-surface reader, of the kind they have now.
 ##
 ## The old reader must MISS triangles on the split mesh, and the new one must find every one. If
 ## the old reader does not miss them, the hardening was unnecessary; if the new one does, it is
