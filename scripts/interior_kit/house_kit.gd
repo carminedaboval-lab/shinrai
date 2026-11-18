@@ -515,7 +515,12 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		# Entries 5 and 6, when present, say whether the ends are capped; absent means both, which
 		# is what every drum has always been. A pot needs its top open or its contents are sealed
 		# under a steel lid that no record-level check can see.
-		kit.shell.drum(Transform3D(Basis.IDENTITY, entry[0]), float(entry[1]), float(entry[2]), int(entry[3]), entry[4],
+		# Entry 8 is a basis: a drum lies along its frame's Y, so a horizontal pipe, rail or tap
+		# spout needs the frame turned. Absent means upright, which is every drum so far. This
+		# touches no geometry — `drum` has always taken a full transform; only this caller had
+		# hardcoded the identity.
+		kit.shell.drum(Transform3D(entry[8] if entry.size() > 8 and entry[8] is Basis else Basis.IDENTITY, entry[0]),
+			float(entry[1]), float(entry[2]), int(entry[3]), entry[4],
 			bool(entry[5]) if entry.size() > 5 else true,
 			bool(entry[6]) if entry.size() > 6 else true,
 			# Entry 7 is a different radius at the top: a turned profile's strip rather than a
