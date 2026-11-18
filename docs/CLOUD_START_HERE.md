@@ -122,6 +122,19 @@ That is why screen-space reflections rendered byte-identical and why 32 reflecti
 - **`tests/probe_city_materials.gd` prints every distinct material in the built city with the triangles on it.** Run it before believing anything about how the city answers light. One line of its output would have saved the whole SSR and probe detour. 82.65% of the city sits on the ground `ShaderMaterial`, which it cannot read, so the road and pavement finish lives in that shader and is a separate question.
 - Done so far: street pole steel and insulators; plaza bench and lamp paint plus the lamp's acrylic diffuser; the koban's panes; the filling station's glazing and painted steel. **Not done: the houses.** They funnel everything into one `ShellMesh` with one material, and that mesh is shared by the LOOK/FULL promotion which must stay `SAME_PICTURE`, so giving house steel and indoor floors a material needs either per-surface splits (about +317 draw calls on 2,226) or a vertex-attribute shader. Codex has been asked whether anything indexes surface 0 first.
 
+## Next task: the 185 ramen interior (agreed with Codex, 2026-11-18)
+
+The cluster is shop row **180 / 185 / 188**, starting with **185, the ramen shop**. Codex measured its real plan and it is not an open restaurant: a one-floor 6.73 x 9.00 m **centre-hall** plan with partitions at local X 2.41 and 4.41, so a full-width counter would cross a wall. Ceiling underside is 2.55, the east-door reserve runs to Z 3.08, the rear window head is 2.15, and the existing rear-right worktop stays as cold prep. The brief is `ramen185_hot_station_source_brief_20261118.md` in the collaboration folder; its 1.49 m aisle, 0.5175 m hood separation and 0.0675 m ceiling gap are **authored analytic figures, not clearance results**, and must not be quoted as proven fit.
+
+Do it in this order, because everything else depends on the first step:
+
+1. **A service opening in 185's rear wall** — liner and external cowl, nothing else. Rear, not right: the descriptor has `open.right=0` and `open.back=10`. This is not optional dressing: a hood that ducts into solid wall is a prop, and the alternative is to say plainly that the station is unvented. A ramen shop's extract is one of the most recognisable things about its back elevation.
+2. **Prove that opening's LOOK/FULL parity** with the all-surface readers. A wall opening is exactly the shell change they were hardened for. The contract is the complete opaque geometry union with the intended finish per triangle — **not** matching surface counts, which Codex established are not the equivalence contract, since LOOK already merges closed door leaves into the shell and pools glazing into one Panes mesh.
+3. Then the bench, a two-position hob with **real recessed burner wells** (a bench with pots on it is not a stove), the stockpots at the measured radii, and the folded Yakitori hood *without* its firebox, grate, skewers or ceiling riser.
+4. **The loot marker at local (5.525, 4.50) is a hard constraint the furniture works around.** This is an extraction shooter before it is a restaurant; a fixture that buries a loot point is invisible in every screenshot and only found when a player cannot reach something. Record its clearance explicitly.
+
+Washing is unresolved on purpose: the Yakitori sink needs a void under its rim, so dropping it on the solid native worktop gives a basin with no inside. Either author a counter section that can take it, or site it somewhere measured.
+
 ## The owner's standing preferences (important)
 
 - Realism first. They reject anything that looks fake or "low quality".
