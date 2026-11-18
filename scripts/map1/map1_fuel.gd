@@ -1,6 +1,7 @@
 extends Node3D
 ## Small neighbourhood filling station. The front faces local +Z, towards the street.
 ## The shell is one mesh per station; only fixed obstacles have physics shapes.
+const Surfaces := preload("res://scripts/map1/map1_surfaces.gd")
 const IVORY := Color("#e4e4d8")
 const RED := Color("#ae392f")
 const GOLD := Color("#f4b945")
@@ -8,6 +9,15 @@ const INK := Color("#26343a")
 const STEEL := Color("#87979a")
 const GLASS := Color("#436868")
 var surface := SurfaceTool.new()
+## The forecourt's glazing and its painted steel. A filling station is the one place on a street
+## where a big lit pane and a painted canopy sit side by side, so it is worth separating: the
+## shop front, the canopy fascia, the door and the pump displays are glazed, and the columns,
+## ribs, sign pole and shutter are painted steel rather than bare — see `map1_surfaces.gd` on why
+## paint is a dielectric.
+var glazing := SurfaceTool.new()
+var painted := SurfaceTool.new()
+var glazing_faces := 0
+var painted_faces := 0
 var unit := BoxMesh.new()
 var station_style := 0 # 0: tyre shop, 1: highway self-service, 2: harbour service
 var solid := StaticBody3D.new()
@@ -36,6 +46,8 @@ func build(w: float, d: float) -> void:
 	solid.collision_layer = 1
 	solid.collision_mask = 0
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	glazing.begin(Mesh.PRIMITIVE_TRIANGLES)
+	painted.begin(Mesh.PRIMITIVE_TRIANGLES)
 	box(Vector3(0, 0.005, 0), Vector3(w, 0.028, d), Color("#8e8d85"))
 	# Low cashier kiosk with a wraparound horizontal band and a glazed, framed service window.
 	box(Vector3(0, 1.37, back), Vector3(span - 1.3, 2.74, 1.95), IVORY, true)
@@ -163,12 +175,20 @@ func build(w: float, d: float) -> void:
 			for dy: float in [-0.27,0.22,0.45]:
 				add_shape(barrel,Transform3D(Basis.IDENTITY,drum_at+Vector3.UP*dy),IVORY)
 	var mesh_node := MeshInstance3D.new()
-	mesh_node.mesh = surface.commit()
+	var mesh := surface.commit()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.83
-	mesh_node.material_override = mat
+	mesh.surface_set_material(0, mat)
+	# Not `material_override`: it covers every surface, so the glazing and the painted steel would
+	# have been flattened back to the forecourt's own finish.
+	for pair: Array in [[glazing, glazing_faces, "glazed"], [painted, painted_faces, "painted"]]:
+		if int(pair[1]) == 0: continue
+		var tool: SurfaceTool = pair[0]
+		tool.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, Surfaces.of(str(pair[2])))
+	mesh_node.mesh = mesh
 	add_child(mesh_node)
 
 func box(at: Vector3, size: Vector3, tint: Color, collision := false) -> void:
@@ -181,14 +201,27 @@ func box(at: Vector3, size: Vector3, tint: Color, collision := false) -> void:
 		node.position = at
 		solid.add_child(node)
 
+## Which surface a face belongs on, from the colour it was given. Everything this station builds
+## goes through `add_shape`, so one routing here covers every call site.
+func tool_for(tint: Color) -> SurfaceTool:
+	if tint == GLASS:
+		glazing_faces += 1
+		return glazing
+	if tint == STEEL:
+		painted_faces += 1
+		return painted
+	return surface
+
+
 func add_shape(primitive: PrimitiveMesh, xf: Transform3D, tint: Color) -> void:
+	var tool := tool_for(tint)
 	var arr := primitive.get_mesh_arrays()
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	for i: int in arr[Mesh.ARRAY_INDEX]:
-		surface.set_color(tint)
-		surface.set_normal((xf.basis * norms[i]).normalized())
-		surface.add_vertex(xf * verts[i])
+		tool.set_color(tint)
+		tool.set_normal((xf.basis * norms[i]).normalized())
+		tool.add_vertex(xf * verts[i])
 
 func label(words: String, at: Vector3, height: float, angle := 0.0) -> void:
 	var letters := Label3D.new()

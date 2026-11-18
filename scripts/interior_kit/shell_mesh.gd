@@ -213,14 +213,26 @@ func is_empty() -> bool:
 	return indices.is_empty()
 
 
-func commit() -> ArrayMesh:
+## Called with nothing, this is exactly what it has always been: one new mesh, one surface, the
+## one shared material.
+##
+## `into` adds the surface to a mesh that already exists instead, and `surface_material` gives it
+## a material of its own. Together they let a builder keep a second ShellMesh for the parts that
+## are made of something else — a steel bench frame, a glazed window — and commit both into the
+## same mesh, so the steel can answer light as steel while the concrete behind it stays concrete.
+## One mesh still, so a house or a bench is not split into separate nodes; the extra surface is
+## the only cost, and only where there is something on it.
+func commit(into: ArrayMesh = null, surface_material: Material = null) -> ArrayMesh:
+	var mesh := into if into != null else ArrayMesh.new()
+	# An empty side-mesh adds nothing. The no-argument path is left alone so that a caller which
+	# has always received a one-surface mesh still does, even with nothing in it.
+	if into != null and points.is_empty(): return mesh
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, material())
+	mesh.surface_set_material(mesh.get_surface_count() - 1, surface_material if surface_material != null else material())
 	return mesh

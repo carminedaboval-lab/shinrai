@@ -2,6 +2,7 @@ extends Node3D
 ## A small neighbourhood police office and the opposite open-air café terrace.
 ## All details share one mesh per plot, including the lettering.
 const Kit := preload("res://scripts/interior_kit/house_kit.gd")
+const Surfaces := preload("res://scripts/map1/map1_surfaces.gd")
 const EDGE := {"name":"koban lane", "cls":"local", "w":4.8, "pavement":1.35,
 	"points":[[11.0,412.25],[181.0,412.25]]}
 const CREAM := Color("#e5ded1")
@@ -12,6 +13,13 @@ const GLASS := Color("#577275")
 const NAVY := Color("#344a54")
 const RED := Color("#b64536")
 var surface := SurfaceTool.new()
+## The koban's glazing and its painted steel, each collected apart so they can answer light as
+## glass and as paint instead of as render. Routed in `shape`, which every box and drum in this
+## file goes through, so not one call site had to change.
+var glazing := SurfaceTool.new()
+var painted := SurfaceTool.new()
+var glazing_faces := 0
+var painted_faces := 0
 var solid := StaticBody3D.new()
 var unit := BoxMesh.new()
 var round_piece := CylinderMesh.new()
@@ -98,6 +106,8 @@ static func install(map: Node3D) -> void:
 
 func begin() -> void:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	glazing.begin(Mesh.PRIMITIVE_TRIANGLES)
+	painted.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
 	add_child(solid)
 	solid.collision_layer=1
@@ -108,14 +118,27 @@ func begin() -> void:
 	round_piece.radial_segments=16
 	round_piece.rings=1
 
+## Which surface a face belongs on, from the colour it was given. `GLASS` here is an opaque
+## colour standing in for a pane, so this does not make it transparent — it makes it answer light
+## like glazing, which is what reads as a window from across the lane.
+func tool_for(tint: Color) -> SurfaceTool:
+	if tint == GLASS:
+		glazing_faces += 1
+		return glazing
+	if tint == STEEL:
+		painted_faces += 1
+		return painted
+	return surface
+
 func shape(mesh: PrimitiveMesh, at: Vector3, size: Vector3, tint: Color, basis:=Basis.IDENTITY) -> void:
+	var tool := tool_for(tint)
 	var arrays:=mesh.get_mesh_arrays()
 	var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	for idx: int in arrays[Mesh.ARRAY_INDEX]:
-		surface.set_normal((basis*(normals[idx]/size)).normalized())
-		surface.set_color(tint)
-		surface.add_vertex(at+basis*(size*vertices[idx]))
+		tool.set_normal((basis*(normals[idx]/size)).normalized())
+		tool.set_color(tint)
+		tool.add_vertex(at+basis*(size*vertices[idx]))
 
 func box(at: Vector3,size: Vector3,tint: Color,collides:=false,basis:=Basis.IDENTITY) -> void:
 	shape(unit,at,size,tint,basis)
@@ -236,7 +259,17 @@ func finish() -> void:
 	material.vertex_color_use_as_albedo=true
 	material.vertex_color_is_srgb=true
 	material.roughness=0.88
+	var mesh:=surface.commit()
+	mesh.surface_set_material(0,material)
+	# `material_override` had to go: it covers every surface of a mesh, so the glazing and the
+	# painted steel would have been flattened straight back to render. Each surface carries its
+	# own material instead, and an empty one is not committed at all.
+	for pair: Array in [[glazing,glazing_faces,"glazed"],[painted,painted_faces,"painted"]]:
+		if int(pair[1])==0: continue
+		var tool: SurfaceTool=pair[0]
+		tool.index()
+		tool.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count()-1,Surfaces.of(str(pair[2])))
 	var mesh_node:=MeshInstance3D.new()
-	mesh_node.mesh=surface.commit()
-	mesh_node.material_override=material
+	mesh_node.mesh=mesh
 	add_child(mesh_node)

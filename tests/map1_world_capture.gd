@@ -335,6 +335,7 @@ func _run() -> void:
 		if absf(at.z - STREET_Z) < 4.0: stand = map.on_ground(at.x - 12.0, at.z + 9.0, 1.7)
 		await _shot("shut_next_to_open", stand, Vector3(at.x, float(box[1]) + float(box[4]) * 0.5, at.z), 70.0)
 
+	await _aim()
 	print("MAP1_WORLD_CAPTURE_DONE outsides=%d full=%d stations=%d draw_calls=%d static_mem_mb=%d" % [world.count(World.Level.LOOK), world.count(World.Level.FULL), world.stations.size(), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0)])
 	quit(0)
 
@@ -360,6 +361,29 @@ func _walked(point: Vector3) -> int:
 
 func _eye(at: Vector3, lift: float) -> Vector3:
 	return map.on_ground(at.x, at.z, lift)
+
+
+## `--aim=tx,tz,ex,ez[,eye_height[,target_height]]` takes one picture of any point in the city
+## from any other, and writes look_aim.jpg. Every named view below is a thing someone once wanted
+## to look at often enough to write down; this is for everything else, so checking a building
+## that has no view yet costs an argument rather than an edit. Taken last, after the named views.
+func _aim() -> void:
+	var index := 0
+	for arg: String in OS.get_cmdline_user_args():
+		if not arg.begins_with("--aim="): continue
+		var n: PackedStringArray = arg.trim_prefix("--aim=").split(",")
+		if n.size() < 4:
+			print("MAP1_WORLD_CAPTURE --aim needs at least tx,tz,ex,ez")
+			continue
+		var eye_high := float(n[4]) if n.size() > 4 else 1.7
+		var target_high := float(n[5]) if n.size() > 5 else 2.0
+		var was := only
+		only = PackedStringArray()        # an aimed shot is asked for by name already
+		# Numbered, so several --aim arguments in one run do not overwrite each other.
+		await _shot("aim%d" % index, _eye(Vector3(float(n[2]), 0.0, float(n[3])), eye_high),
+			_eye(Vector3(float(n[0]), 0.0, float(n[1])), target_high), 70.0)
+		only = was
+		index += 1
 
 
 func _shot(view: String, eye: Vector3, target: Vector3, fov: float, indoors: bool = false) -> void:
