@@ -97,6 +97,41 @@ const POT_BROTH_BELOW := 0.01
 const POT_SIDES := 20
 const BROTH := Color("#a87a3e")
 
+## **The folded hood, read out of `midori_yakitori_layout.gd:64-72` rather than invented.**
+##
+## That file builds it as a sheet-metal canopy with an open underside: one top, two folded sides,
+## two ends and five grease baffles. It also builds an `ExtractDuctToCeiling` immediately after,
+## and **that one is deliberately left behind** — along with the firebox, grate, skewers, chicken
+## and wall rack, which belong to a charcoal grill and not to a ramen range. Taking the whole
+## group because it is adjacent in one function is how a yakitori bar ends up inside a noodle
+## shop.
+##
+## Members are carried in the Yakitori file's own coordinates and mapped here, so the arithmetic
+## can be checked rather than trusted: its authored centre (x 2.225, z 5.375) goes to this bench
+## at (6.26, 4.90), and everything rises 0.04 because that file's floor is 0.11 where 185's is
+## 0.15. Working that mapping through its members reproduces Codex's envelope on all four bounds
+## — X 5.9725..6.5475, Z 3.8775..5.9225, Y 2.25..2.4825 — which is the same independent-agreement
+## check that caught the vent being 5.79 m out.
+##
+## The hood keeps its original 2.045 m length over a 1.40 m bench. That is not an oversight: a
+## real extract canopy oversails the equipment it serves, or the steam leaves at the edges.
+const HOOD_FROM := Vector3(2.225, 0.0, 5.375)      # the Yakitori file's own centre
+const HOOD_LIFT := 0.04                            # its floor is 0.11, 185's is 0.15
+const HOOD: Array = [
+	{"id": "hood_top", "at": Vector3(2.225, 2.43, 5.375), "size": Vector3(0.575, 0.025, 2.02), "ink": false},
+	{"id": "hood_side", "at": Vector3(1.95, 2.32, 5.375), "size": Vector3(0.025, 0.22, 2.02), "ink": false},
+	{"id": "hood_side", "at": Vector3(2.50, 2.32, 5.375), "size": Vector3(0.025, 0.22, 2.02), "ink": false},
+	{"id": "hood_end", "at": Vector3(2.225, 2.32, 4.365), "size": Vector3(0.575, 0.22, 0.025), "ink": false},
+	{"id": "hood_end", "at": Vector3(2.225, 2.32, 6.385), "size": Vector3(0.575, 0.22, 0.025), "ink": false},
+	{"id": "hood_baffle", "at": Vector3(2.25, 2.38, 4.70), "size": Vector3(0.50, 0.025, 0.23), "ink": true},
+	{"id": "hood_baffle", "at": Vector3(2.25, 2.38, 5.05), "size": Vector3(0.50, 0.025, 0.23), "ink": true},
+	{"id": "hood_baffle", "at": Vector3(2.25, 2.38, 5.40), "size": Vector3(0.50, 0.025, 0.23), "ink": true},
+	{"id": "hood_baffle", "at": Vector3(2.25, 2.38, 5.75), "size": Vector3(0.50, 0.025, 0.23), "ink": true},
+	{"id": "hood_baffle", "at": Vector3(2.25, 2.38, 6.10), "size": Vector3(0.50, 0.025, 0.23), "ink": true},
+]
+## The baffles are the original's `detail_ink`: grease-darkened where the sheet is not.
+const HOOD_INK := Color("#5c5f61")
+
 ## Where the extract leaves: high on the back wall, right of the rear window and below the ceiling.
 const OPENING := {
 	"name": "ramen_extract_rear",
@@ -190,6 +225,8 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([centre, size3, VENT_PAINT, true, 0.0])
 	for piece: Dictionary in bench_boxes():
 		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
+	for piece: Dictionary in hood_boxes():
+		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
@@ -247,6 +284,37 @@ static func bench_boxes() -> Array:
 			"centre": Vector3(BENCH_X, top_face + ELEMENT.y * 0.5, at_z),
 			"size": ELEMENT})
 	return out
+
+
+## The hood's members in plot space, mapped from the Yakitori file's own coordinates.
+static func hood_boxes() -> Array:
+	var out: Array = []
+	for member: Dictionary in HOOD:
+		var at: Vector3 = member.at
+		out.append({
+			"id": str(member.id),
+			"centre": Vector3(at.x - HOOD_FROM.x + BENCH_X, at.y + HOOD_LIFT, at.z - HOOD_FROM.z + BENCH_Z),
+			"size": member.size as Vector3,
+			"colour": HOOD_INK if bool(member.ink) else STEEL})
+	return out
+
+
+## The volume under the hood that must stay open, because the underside of an extract canopy is
+## how it works. A later edit closing it with a panel would look like a tidier box and would make
+## the hood a lid.
+static func hood_underside() -> AABB:
+	var low := Vector3(INF, INF, INF)
+	var high := Vector3(-INF, -INF, -INF)
+	for piece: Dictionary in hood_boxes():
+		if str(piece.id) == "hood_baffle": continue       # baffles hang inside it by design
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		low = Vector3(minf(low.x, at.x - half.x), minf(low.y, at.y - half.y), minf(low.z, at.z - half.z))
+		high = Vector3(maxf(high.x, at.x + half.x), maxf(high.y, at.y + half.y), maxf(high.z, at.z + half.z))
+	# A slab across the open mouth: inside the sides and ends, below the baffles.
+	var margin := 0.03
+	return AABB(Vector3(low.x + margin, low.y + 0.002, low.z + margin),
+		Vector3(high.x - low.x - margin * 2.0, 0.05, high.z - low.z - margin * 2.0))
 
 
 ## The pots, as `[centre, radius, height, sides, colour]` records for the spec's `drums` channel.

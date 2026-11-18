@@ -212,6 +212,47 @@ func _run() -> void:
 	# And the bench must not have wandered into the vent, which is on the far wall.
 	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
 
+	# ---- the folded hood ----
+	var hood: Array = Fitout.hood_boxes()
+	var hood_low := Vector3(INF, INF, INF)
+	var hood_high := Vector3(-INF, -INF, -INF)
+	var baffles := 0
+	for piece: Dictionary in hood:
+		if str(piece.id) == "hood_baffle": baffles += 1
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		hood_low = Vector3(minf(hood_low.x, at.x - half.x), minf(hood_low.y, at.y - half.y), minf(hood_low.z, at.z - half.z))
+		hood_high = Vector3(maxf(hood_high.x, at.x + half.x), maxf(hood_high.y, at.y + half.y), maxf(hood_high.z, at.z + half.z))
+	print("RAMEN_INFO the hood is %d members (%d baffles) spanning plot %.4f..%.4f x %.4f..%.4f x %.4f..%.4f" % [
+		hood.size(), baffles, hood_low.x, hood_high.x, hood_low.y, hood_high.y, hood_low.z, hood_high.z])
+	_check(hood.size() == 10 and baffles == 5, "a top, two sides, two ends and five baffles: %d members, %d baffles" % [hood.size(), baffles])
+	# Codex's envelope, derived by it from the same Yakitori source and mapping. Two routes again.
+	_check(absf(hood_low.x - 5.9725) < 0.001 and absf(hood_high.x - 6.5475) < 0.001,
+		"its X matches Codex's envelope: %.4f..%.4f against 5.9725..6.5475" % [hood_low.x, hood_high.x])
+	_check(absf(hood_low.z - 3.8775) < 0.001 and absf(hood_high.z - 5.9225) < 0.001,
+		"its Z too: %.4f..%.4f against 3.8775..5.9225" % [hood_low.z, hood_high.z])
+	_check(absf(hood_low.y - 2.25) < 0.001 and absf(hood_high.y - 2.4825) < 0.001,
+		"and its Y: %.4f..%.4f against 2.25..2.4825" % [hood_low.y, hood_high.y])
+	_check(hood_high.y < 2.55, "it clears the ceiling underside by %.0f mm" % ((2.55 - hood_high.y) * 1000.0))
+	# The riser the original builds straight after the baffles must NOT have come along.
+	_check(hood_high.y < 2.6, "the ExtractDuctToCeiling riser was left behind, as agreed: top is %.4f" % hood_high.y)
+	# **The underside stays open.** An extract canopy with a closed mouth is a lid.
+	var mouth := Fitout.hood_underside()
+	var closing: Array = []
+	for piece: Dictionary in hood:
+		if str(piece.id) == "hood_baffle": continue
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		if _overlaps(at - half, at + half, mouth.position, mouth.position + mouth.size): closing.append(str(piece.id))
+	for piece: Dictionary in Fitout.bench_boxes():
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		if _overlaps(at - half, at + half, mouth.position, mouth.position + mouth.size): closing.append(str(piece.id))
+	_check(closing.is_empty(), "the hood's underside is open: %s" % ("clear" if closing.is_empty() else ", ".join(PackedStringArray(closing))))
+	# And it must actually be over the pots rather than beside them.
+	_check(hood_low.z < 4.55 and hood_high.z > 5.20 and hood_low.x < 6.26 and hood_high.x > 6.26,
+		"both cooking positions are under it")
+
 	# ---- the stockpots ----
 	var pots: Array = Fitout.pot_drums()
 	var spec_drums: Array = spec.get("drums", [])
