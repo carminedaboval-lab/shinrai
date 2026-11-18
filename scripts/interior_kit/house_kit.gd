@@ -538,6 +538,7 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		seen.name = "ShellMesh"
 		seen.mesh = kit.shell.commit()
 		(seen.mesh as ArrayMesh).surface_set_material(0, GARDEN_WALL_MATERIAL)
+		_appended(spec, seen.mesh as ArrayMesh)
 		house.add_child(seen)
 		var glass: ShellMesh = kit.glass
 		if not glass.is_empty():
@@ -569,6 +570,7 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		mesh.name = "ShellMesh"
 		mesh.mesh = shell.commit()
 		(mesh.mesh as ArrayMesh).surface_set_material(0, GARDEN_WALL_MATERIAL)
+		_appended(spec, mesh.mesh as ArrayMesh)
 		house.add_child(mesh)
 	# The ridge is 0.18 m under the top of the bounds.
 	home.bounds = AABB(Vector3(0.0, -0.1, 0.0), Vector3(size.x, eave + rise + float(made.top) + 0.28, size.y))
@@ -596,6 +598,52 @@ static func _outer_walls(walls: Array, level: int, r: Rect2, y0: float, y1: floa
 	walls.append(_wall(Vector2(r.end.x - t * 0.5, r.position.y + t), Vector2(r.end.x - t * 0.5, r.end.y - t), y0, y1, t, true, "right", level, face))
 	walls.append(_wall(Vector2(r.end.x, r.end.y - t * 0.5), Vector2(r.position.x, r.end.y - t * 0.5), y0, y1, t, true, "back", level, face))
 	walls.append(_wall(Vector2(r.position.x + t * 0.5, r.end.y - t), Vector2(r.position.x + t * 0.5, r.position.y + t), y0, y1, t, true, "left", level, face))
+
+
+## **Geometry the kit did not build, appended with its own material.**
+##
+## `spec["appended"]` carries records of `[source_mesh, frame, material]`. Each source is appended
+## through `SurfaceTool`, which carries UVs, normals and tangents across; the records are grouped
+## by material and each group becomes one further surface of the house's own mesh.
+##
+## **Why not route these through ShellMesh like everything else.** `ShellMesh` writes positions,
+## normals, colours and indices and nothing else — it has no UV or tangent channel at all. A
+## bevelled timber member pushed through it would arrive with its shape and lose its grain, which
+## is the entire reason for not simply drawing a box. I proposed exactly that routing and Codex
+## pointed out it would have failed its own purpose. So this path never touches ShellMesh.
+##
+## **One surface per material, not one surface for all.** The timber shader reads its albedo from
+## material uniforms rather than vertex colours, so two members that differ only by material key
+## would come out identical if merged. Grouping is by the material object itself.
+##
+## Called from both the LOOK and the FULL commit, so appended geometry is identical in each. An
+## absent or empty channel appends nothing and leaves the mesh exactly as it was.
+static func _appended(spec: Dictionary, into: ArrayMesh) -> void:
+	var records: Array = spec.get("appended", [])
+	if records.is_empty(): return
+	var groups: Array = []            # [material, SurfaceTool]
+	for entry: Array in records:
+		if entry.size() < 3: continue
+		var source: Mesh = entry[0]
+		if source == null or source.get_surface_count() == 0: continue
+		var frame: Transform3D = entry[1]
+		var material: Material = entry[2]
+		var tool: SurfaceTool = null
+		for group: Array in groups:
+			if group[0] == material:
+				tool = group[1]
+				break
+		if tool == null:
+			tool = SurfaceTool.new()
+			tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+			groups.append([material, tool])
+		for surface: int in source.get_surface_count():
+			tool.append_from(source, surface, frame)
+	for group: Array in groups:
+		var tool: SurfaceTool = group[1]
+		tool.index()
+		tool.commit(into)
+		into.surface_set_material(into.get_surface_count() - 1, group[0] as Material)
 
 
 static func _find_wall(walls: Array, id: String, level: int) -> Dictionary:
