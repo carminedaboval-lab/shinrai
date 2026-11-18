@@ -262,10 +262,10 @@ static func cabinet_timber() -> Array:
 static func cabinet_plain() -> Array:
 	var out: Array = []
 	for cx: float in [-.57, 0.0]:
-		out.append({"centre": Vector3(cx, .5725, -.201), "size": Vector3(.447, .665, .008), "colour": CREAM})
-		out.append({"centre": Vector3(cx + .1596, .6325, -.224), "size": Vector3(.012, .100, .020), "colour": FIXTURE_METAL})
+		out.append({"centre": Vector3(cx, .5725, -.201), "size": Vector3(.447, .665, .008), "colour": CREAM, "solid": true})
+		out.append({"centre": Vector3(cx + .1596, .6325, -.224), "size": Vector3(.012, .100, .020), "colour": FIXTURE_METAL, "solid": false})
 	for yy: float in [.315833333333, .5775, .839166666667]:
-		out.append({"centre": Vector3(.57, yy, -.230), "size": Vector3(.120, .012, .020), "colour": FIXTURE_METAL})
+		out.append({"centre": Vector3(.57, yy, -.230), "size": Vector3(.120, .012, .020), "colour": FIXTURE_METAL, "solid": false})
 	return out
 
 
@@ -425,9 +425,9 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		# Position through the cabinet frame, size left alone, and the cabinet's own yaw handed to
 		# the blocks channel — which already carries one. Swapping the X and Z extents by hand
 		# instead would reach the same box and lose the reason it is turned.
-		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, false, PI * 0.5])
+		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, bool(piece.solid), PI * 0.5])
 	for piece: Dictionary in sink_metal():
-		blocks.append([piece.centre, piece.size, FIXTURE_METAL, false, 0.0])
+		blocks.append([piece.centre, piece.size, FIXTURE_METAL, true, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
@@ -451,7 +451,10 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		var member_size: Vector3 = member[2]
 		var source: Mesh = Joinery.member_source(member_size, (label + str(at)).hash())
 		if source == null: continue
-		appended.append([source, frame * Transform3D(Basis.IDENTITY, at), Joinery.material(host, str(member[3]))])
+		# The fourth entry is this member's collision box. All twenty cabinet members get one: the
+		# carcass and the four repairs are what you lean on, and the framed doors and drawer fronts
+		# are what stops you walking through the front. The board below deliberately gets none.
+		appended.append([source, frame * Transform3D(Basis.IDENTITY, at), Joinery.material(host, str(member[3])), member_size])
 	# The cutting board stands on the prep top rather than in the cabinet, so it rides the host
 	# frame — a pure translation — and its seed uses the host position the original passed.
 	for member: Array in sink_timber_extra():

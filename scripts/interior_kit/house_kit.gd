@@ -508,6 +508,7 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		var marked_wall := absf(colour.a - 0.5) < 0.01
 		kit.shell.box(frame, Vector3.ZERO, entry[1], colour, entry[5] if entry.size() > 5 and entry[5] is Dictionary else {}, marked_wall)
 		if bool(entry[3]): _solid(kit, frame, Vector3.ZERO, entry[1])
+	_appended_collision(spec, kit)
 	for entry: Array in spec.get("wheels", []):
 		kit.shell.ring(Transform3D(Basis(Vector3.UP, float(entry[2])), entry[0]), float(entry[1]), 0.035, 0.035, 10, entry[3])
 	# Upright prisms, and the words on signs: both go into the house's one mesh.
@@ -646,6 +647,25 @@ static func _appended(spec: Dictionary, into: ArrayMesh) -> void:
 		tool.index()
 		tool.commit(into)
 		into.surface_set_material(into.get_surface_count() - 1, group[0] as Material)
+
+
+## Collision for appended members that ask for it, which is FULL only and by choice.
+##
+## An appended record may carry a fourth entry: the box size to collide with, in the record's own
+## frame. A record without one is seen and not touched — which is what a cutting board lying on a
+## worktop, a tap spout and a 12 mm drawer pull all are. Choosing per member is the point: an
+## appended channel that collided with everything it drew would wrap a cabinet in handles.
+##
+## `_solid` returns by itself when there is no body, so LOOK needs no test here and cannot
+## accidentally gain a collider.
+static func _appended_collision(spec: Dictionary, kit: Dictionary) -> void:
+	for entry: Array in spec.get("appended", []):
+		if entry.size() < 4 or not (entry[3] is Vector3): continue
+		var size: Vector3 = entry[3]
+		if size.x <= 0.0 or size.y <= 0.0 or size.z <= 0.0:
+			push_warning("interior kit: an appended collision size is not a box, so it is ignored")
+			continue
+		_solid(kit, entry[1], Vector3.ZERO, size)
 
 
 ## What `_appended` adds, counted from the same sources it reads and behind the same guards, so the
