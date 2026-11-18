@@ -30,6 +30,11 @@ func _run() -> void:
 	var map: Node3D = Blockout.new()
 	map.name = "Map1Blockout"
 	map.with_player = false
+	# `--off` builds the city without the shrines, so this probe's own assertions can be checked
+	# for the fault that ran through the ramen probe: a check that passes whether or not the
+	# thing it tests is there. Forty-seven of fifty-four did, over there. These are the same
+	# author's checks and deserve the same suspicion rather than the benefit of the doubt.
+	map.street_shrines = not ("--off" in OS.get_cmdline_user_args())
 	root.add_child(map)
 	for i: int in 20: await process_frame
 
