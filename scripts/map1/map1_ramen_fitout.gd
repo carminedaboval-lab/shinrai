@@ -135,6 +135,40 @@ const HOOD: Array = [
 ## The baffles are the original's `detail_ink`: grease-darkened where the sheet is not.
 const HOOD_INK := Color("#5c5f61")
 
+## **The duct, from the hood's rear port to the sleeve in the wall.** Codex's candidate.
+##
+## Its rear end panel comes off and three pieces replace it round a 204 mm port: two stiles and a
+## top strip. No bottom rail, because the port starts at the hood's own lip and such a rail would
+## have zero height.
+##
+## **One deliberate deviation, stated rather than smoothed over.** The candidate slopes its
+## transition, dropping the centreline 32 mm over 300 mm. The spec channel this reaches both
+## representations through carries axis-aligned boxes with a yaw, and a 6-degree pitch is not a
+## yaw — so a faithful slope is not available here. This builds the drop as a STEP at the joint
+## with a shoulder plate above and below, which is what a stepped duct reducer actually looks
+## like, rather than pretending a box is a wedge. The candidate's own note that the sloping
+## section would have 198.87 mm perpendicular clear rather than 200 is moot in a stepped version.
+##
+## **It butts the sleeve and never enters it.** 204 mm outer does not fit a 200 mm bore, so the
+## run stops dead on the plane at Z 8.85 against the sleeve's indoor face. No flange, no seal, no
+## insertion, and no claim of one.
+const DUCT_OUTER_X := Vector2(6.158, 6.362)
+const DUCT_INNER_X := Vector2(6.160, 6.360)
+const DUCT_SHEET := 0.002
+## Each run as [from_z, to_z, outer_y_low, outer_y_high].
+const DUCT_RUNS: Array = [
+	[5.88, 5.94, 2.250, 2.454],      # the neck, inside the hood, at the port's own height
+	[5.94, 8.85, 2.218, 2.422],      # the main run, at the sleeve's height, to the wall face
+]
+## The port pieces that replace the hood's removed rear end.
+const DUCT_PORT: Array = [
+	{"at": Vector3(6.06525, 2.36, 5.91), "size": Vector3(0.1855, 0.22, 0.025)},
+	{"at": Vector3(6.45475, 2.36, 5.91), "size": Vector3(0.1855, 0.22, 0.025)},
+	{"at": Vector3(6.26, 2.462, 5.91), "size": Vector3(0.204, 0.016, 0.025)},
+]
+## The hood end this replaces, identified by where it stands rather than by an index.
+const DUCT_REPLACES_END_Z := 5.91
+
 ## Where the extract leaves: high on the back wall, right of the rear window and below the ceiling.
 const OPENING := {
 	"name": "ramen_extract_rear",
@@ -230,6 +264,8 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
 	for piece: Dictionary in hood_boxes():
 		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
+	for piece: Dictionary in duct_boxes():
+		blocks.append([piece.centre, piece.size, STEEL, true, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
@@ -290,15 +326,95 @@ static func bench_boxes() -> Array:
 
 
 ## The hood's members in plot space, mapped from the Yakitori file's own coordinates.
-static func hood_boxes() -> Array:
+static func hood_boxes(drop_rear_end: bool = true) -> Array:
 	var out: Array = []
 	for member: Dictionary in HOOD:
 		var at: Vector3 = member.at
+		# The rear end comes off where the duct's port replaces it. Identified by where it ends up
+		# standing rather than by its index, so reordering the member list above cannot silently
+		# remove the wrong panel and leave the hood open at the front instead.
+		var plot_z := at.z - HOOD_FROM.z + BENCH_Z
+		if drop_rear_end and str(member.id) == "hood_end" and absf(plot_z - DUCT_REPLACES_END_Z) < 0.001:
+			continue
 		out.append({
 			"id": str(member.id),
 			"centre": Vector3(at.x - HOOD_FROM.x + BENCH_X, at.y + HOOD_LIFT, at.z - HOOD_FROM.z + BENCH_Z),
 			"size": member.size as Vector3,
 			"colour": HOOD_INK if bool(member.ink) else STEEL})
+	return out
+
+
+## The duct: four walls per run, a shoulder plate where the run steps down, and the three port
+## pieces. Walls only — never a solid tube, which would close the lumen it exists to carry.
+static func duct_boxes() -> Array:
+	var out: Array = []
+	var inner_mid := (DUCT_INNER_X.x + DUCT_INNER_X.y) * 0.5
+	var outer_mid := (DUCT_OUTER_X.x + DUCT_OUTER_X.y) * 0.5
+	for run: Array in DUCT_RUNS:
+		var z0 := float(run[0])
+		var z1 := float(run[1])
+		var y0 := float(run[2])
+		var y1 := float(run[3])
+		var mid_z := (z0 + z1) * 0.5
+		var long := z1 - z0
+		# Left and right, full outer height.
+		for side: float in [DUCT_OUTER_X.x + DUCT_SHEET * 0.5, DUCT_OUTER_X.y - DUCT_SHEET * 0.5]:
+			out.append({"id": "duct_side", "centre": Vector3(side, (y0 + y1) * 0.5, mid_z),
+				"size": Vector3(DUCT_SHEET, y1 - y0, long)})
+		# Top and bottom, between the inner edges so they meet the sides rather than overlap them.
+		for level: float in [y0 + DUCT_SHEET * 0.5, y1 - DUCT_SHEET * 0.5]:
+			out.append({"id": "duct_face", "centre": Vector3(inner_mid, level, mid_z),
+				"size": Vector3(DUCT_INNER_X.y - DUCT_INNER_X.x, DUCT_SHEET, long)})
+	# Where the neck steps down to the main run, a shoulder closes the offset above and below.
+	# Without these the duct would be open to the room at the joint, which is the sort of hole
+	# that looks like a feature until someone asks what it is for.
+	var neck: Array = DUCT_RUNS[0]
+	var main: Array = DUCT_RUNS[1]
+	var joint := float(neck[1])
+	for pair: Array in [[float(main[3]), float(neck[3])], [float(neck[2]), float(main[2])]]:
+		var low := minf(float(pair[0]), float(pair[1]))
+		var high := maxf(float(pair[0]), float(pair[1]))
+		if high - low <= 0.0001: continue
+		out.append({"id": "duct_shoulder", "centre": Vector3(outer_mid, (low + high) * 0.5, joint + DUCT_SHEET * 0.5),
+			"size": Vector3(DUCT_OUTER_X.y - DUCT_OUTER_X.x, high - low, DUCT_SHEET)})
+	for piece: Dictionary in DUCT_PORT:
+		out.append({"id": "duct_port", "centre": piece.at as Vector3, "size": piece.size as Vector3})
+	return out
+
+
+## The duct's lumen: the air path that must stay clear from the hood to the wall. Nothing the
+## fitout emits may be inside it, or the duct is a solid bar with a tidy outline.
+## **The COMMON section**, which is what a continuous path actually means here.
+##
+## Each run has its own 200 mm clear height, but they sit 32 mm apart, so the air path running
+## the whole way is their overlap — and that is the volume nothing may intrude on. Stepping
+## instead of sloping costs exactly that 32 mm: the continuous clear height is 168 mm where
+## Codex's sloped candidate keeps about 199 mm. That is the price of the deviation and it is
+## stated rather than buried in a lumen defined per-run, which would have let the shoulder plates
+## sit "outside" a lumen they genuinely reduce.
+static func duct_lumen() -> Array:
+	var low := -INF
+	var high := INF
+	var from_z := INF
+	var to_z := -INF
+	for run: Array in DUCT_RUNS:
+		low = maxf(low, float(run[2]) + DUCT_SHEET)
+		high = minf(high, float(run[3]) - DUCT_SHEET)
+		from_z = minf(from_z, float(run[0]))
+		to_z = maxf(to_z, float(run[1]))
+	var margin := 0.0005
+	return [AABB(
+		Vector3(DUCT_INNER_X.x + margin, low + margin, from_z + margin),
+		Vector3(DUCT_INNER_X.y - DUCT_INNER_X.x - margin * 2.0, high - low - margin * 2.0, to_z - from_z - margin * 2.0))]
+
+
+## The duct tube alone, without the port pieces that replace the hood's end panel. The port is as
+## wide as the panel it replaces; the tube is 204 mm. Comparing the two against one envelope was
+## a mistake of mine that read as a geometry fault.
+static func duct_tube_boxes() -> Array:
+	var out: Array = []
+	for piece: Dictionary in duct_boxes():
+		if str(piece.id) != "duct_port": out.append(piece)
 	return out
 
 

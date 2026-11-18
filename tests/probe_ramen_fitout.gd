@@ -213,7 +213,9 @@ func _run() -> void:
 	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
 
 	# ---- the folded hood ----
-	var hood: Array = Fitout.hood_boxes()
+	# The INTACT hood, because the duct removes its rear end for the port — these checks are about
+	# the member set the Yakitori source supplies, not about what the duct then does to it.
+	var hood: Array = Fitout.hood_boxes(false)
 	var hood_low := Vector3(INF, INF, INF)
 	var hood_high := Vector3(-INF, -INF, -INF)
 	var baffles := 0
@@ -252,6 +254,50 @@ func _run() -> void:
 	# And it must actually be over the pots rather than beside them.
 	_check(hood_low.z < 4.55 and hood_high.z > 5.20 and hood_low.x < 6.26 and hood_high.x > 6.26,
 		"both cooking positions are under it")
+
+	# ---- the duct from hood to wall ----
+	# The TUBE, without the port pieces: those are as wide as the hood panel they replace, so
+	# measuring both against one envelope made a correct port look like a geometry fault.
+	var duct: Array = Fitout.duct_tube_boxes()
+	var duct_low := Vector3(INF, INF, INF)
+	var duct_high := Vector3(-INF, -INF, -INF)
+	for piece: Dictionary in duct:
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		duct_low = Vector3(minf(duct_low.x, at.x - half.x), minf(duct_low.y, at.y - half.y), minf(duct_low.z, at.z - half.z))
+		duct_high = Vector3(maxf(duct_high.x, at.x + half.x), maxf(duct_high.y, at.y + half.y), maxf(duct_high.z, at.z + half.z))
+	print("RAMEN_INFO the duct is %d pieces spanning plot %.3f..%.3f x %.3f..%.3f x %.3f..%.3f" % [
+		duct.size(), duct_low.x, duct_high.x, duct_low.y, duct_high.y, duct_low.z, duct_high.z])
+	_check(absf(duct_low.x - 6.158) < 0.001 and absf(duct_high.x - 6.362) < 0.001,
+		"its X matches Codex's envelope: %.3f..%.3f against 6.158..6.362" % [duct_low.x, duct_high.x])
+	_check(absf(duct_high.y - 2.454) < 0.001 and absf(duct_low.y - 2.218) < 0.001,
+		"and its Y: %.3f..%.3f against 2.218..2.454" % [duct_low.y, duct_high.y])
+	# What the stepped transition costs, printed rather than left for someone to work out.
+	var clear := (Fitout.duct_lumen()[0] as AABB).size.y
+	print("RAMEN_INFO the continuous clear height through the step is %.0f mm; Codex's sloped candidate keeps about 199" % (clear * 1000.0))
+	_check(clear > 0.15, "the duct still carries a usable continuous section: %.0f mm" % (clear * 1000.0))
+	# **It butts the sleeve and never enters it.** 204 mm outer will not fit a 200 mm bore.
+	_check(absf(duct_high.z - 8.85) < 0.001,
+		"it stops dead on the sleeve's indoor face rather than entering the bore: %.3f against 8.85" % duct_high.z)
+	_check(duct_high.z <= EXPECT_MIN.z + 0.001,
+		"so nothing of it is inside the wall: %.3f against the aperture at %.3f" % [duct_high.z, EXPECT_MIN.z])
+	# **The lumen stays clear.** A duct with a blocked bore is a steel bar with a tidy outline.
+	var in_lumen: Array = []
+	var every: Array = Fitout.duct_boxes() + Fitout.hood_boxes() + Fitout.bench_boxes() + Fitout.member_boxes(spec.get("size", Vector2.ZERO))
+	for air: AABB in Fitout.duct_lumen():
+		for piece: Dictionary in every:
+			var half: Vector3 = (piece.size as Vector3) * 0.5
+			var at: Vector3 = piece.centre
+			if _overlaps(at - half, at + half, air.position, air.position + air.size): in_lumen.append(str(piece.id))
+	_check(in_lumen.is_empty(), "the duct's lumen is clear from hood to wall: %s" % (
+		"clear" if in_lumen.is_empty() else ", ".join(PackedStringArray(in_lumen))))
+	# The hood's rear end must have been removed, or the duct opens into a closed panel.
+	var ends := 0
+	for piece: Dictionary in Fitout.hood_boxes():
+		if str(piece.id) == "hood_end": ends += 1
+	_check(ends == 1, "the hood's rear end was removed for the port rather than left in place: %d ends remain" % ends)
+	_check(Fitout.hood_boxes(false).size() == 10, "and with the duct off the hood is whole again: %d members" % Fitout.hood_boxes(false).size())
+	_check(duct_high.y < 2.55, "the duct clears the ceiling by %.0f mm" % ((2.55 - duct_high.y) * 1000.0))
 
 	# ---- the stockpots ----
 	var pots: Array = Fitout.pot_drums()
