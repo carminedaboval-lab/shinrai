@@ -156,9 +156,22 @@ const DUCT_OUTER_X := Vector2(6.158, 6.362)
 const DUCT_INNER_X := Vector2(6.160, 6.360)
 const DUCT_SHEET := 0.002
 ## Each run as [from_z, to_z, outer_y_low, outer_y_high].
+## **A chamber instead of a step**, which is Codex's correction and the better answer.
+##
+## Stepping two 200 mm runs left their common section at 167 mm, and it rejected that pinch. The
+## fix is not a sloped sweep — which my box channel cannot express anyway — but a short chamber
+## tall enough to contain BOTH openings, with the full 200 mm clear at each port. Air entering at
+## the hood's height leaves at the sleeve's height by dropping inside the chamber, and the
+## narrowest section anywhere along that path is 200 mm, at the ports.
+##
+## It also changes what the lumen check means. The common-section measure was right for a straight
+## prism and wrong here: a chamber's whole purpose is that the path is not straight. So the runs
+## are checked individually and at their junctions, and the narrowest section along the way is
+## reported — which is the number that was really being asked for all along.
 const DUCT_RUNS: Array = [
 	[5.88, 5.94, 2.250, 2.454],      # the neck, inside the hood, at the port's own height
-	[5.94, 8.85, 2.218, 2.422],      # the main run, at the sleeve's height, to the wall face
+	[5.94, 6.24, 2.218, 2.454],      # the chamber, tall enough for both openings
+	[6.24, 8.85, 2.218, 2.422],      # the main run, at the sleeve's height, to the wall face
 ]
 ## The port pieces that replace the hood's removed rear end.
 const DUCT_PORT: Array = [
@@ -365,18 +378,20 @@ static func duct_boxes() -> Array:
 		for level: float in [y0 + DUCT_SHEET * 0.5, y1 - DUCT_SHEET * 0.5]:
 			out.append({"id": "duct_face", "centre": Vector3(inner_mid, level, mid_z),
 				"size": Vector3(DUCT_INNER_X.y - DUCT_INNER_X.x, DUCT_SHEET, long)})
-	# Where the neck steps down to the main run, a shoulder closes the offset above and below.
-	# Without these the duct would be open to the room at the joint, which is the sort of hole
-	# that looks like a feature until someone asks what it is for.
-	var neck: Array = DUCT_RUNS[0]
-	var main: Array = DUCT_RUNS[1]
-	var joint := float(neck[1])
-	for pair: Array in [[float(main[3]), float(neck[3])], [float(neck[2]), float(main[2])]]:
-		var low := minf(float(pair[0]), float(pair[1]))
-		var high := maxf(float(pair[0]), float(pair[1]))
-		if high - low <= 0.0001: continue
-		out.append({"id": "duct_shoulder", "centre": Vector3(outer_mid, (low + high) * 0.5, joint + DUCT_SHEET * 0.5),
-			"size": Vector3(DUCT_OUTER_X.y - DUCT_OUTER_X.x, high - low, DUCT_SHEET)})
+	# At every junction, a shoulder closes whatever offset the two runs leave — top, bottom, or
+	# neither. With the chamber the neck's top aligns and its floor steps down, then the chamber's
+	# floor aligns and its ceiling steps down; a hardcoded pair of shoulders written for the old
+	# two-run step would have closed the wrong edges and left the duct open to the room.
+	for i: int in DUCT_RUNS.size() - 1:
+		var here: Array = DUCT_RUNS[i]
+		var next: Array = DUCT_RUNS[i + 1]
+		var joint := float(here[1])
+		for pair: Array in [[float(here[3]), float(next[3])], [float(here[2]), float(next[2])]]:
+			var low := minf(float(pair[0]), float(pair[1]))
+			var high := maxf(float(pair[0]), float(pair[1]))
+			if high - low <= 0.0001: continue
+			out.append({"id": "duct_shoulder", "centre": Vector3(outer_mid, (low + high) * 0.5, joint + DUCT_SHEET * 0.5),
+				"size": Vector3(DUCT_OUTER_X.y - DUCT_OUTER_X.x, high - low, DUCT_SHEET)})
 	for piece: Dictionary in DUCT_PORT:
 		out.append({"id": "duct_port", "centre": piece.at as Vector3, "size": piece.size as Vector3})
 	return out
@@ -393,19 +408,40 @@ static func duct_boxes() -> Array:
 ## stated rather than buried in a lumen defined per-run, which would have let the shoulder plates
 ## sit "outside" a lumen they genuinely reduce.
 static func duct_lumen() -> Array:
-	var low := -INF
-	var high := INF
-	var from_z := INF
-	var to_z := -INF
-	for run: Array in DUCT_RUNS:
-		low = maxf(low, float(run[2]) + DUCT_SHEET)
-		high = minf(high, float(run[3]) - DUCT_SHEET)
-		from_z = minf(from_z, float(run[0]))
-		to_z = maxf(to_z, float(run[1]))
+	var out: Array = []
 	var margin := 0.0005
-	return [AABB(
-		Vector3(DUCT_INNER_X.x + margin, low + margin, from_z + margin),
-		Vector3(DUCT_INNER_X.y - DUCT_INNER_X.x - margin * 2.0, high - low - margin * 2.0, to_z - from_z - margin * 2.0))]
+	# **Each run's interior, held clear of the junction planes.** A shoulder sits exactly in the
+	# plane where one run hands to the next — it IS the step in the floor or ceiling — so a lumen
+	# running to a run's very end contains it and reports the duct blocked by its own wall. The
+	# first version of this did precisely that, which is the same badly-chosen-volume mistake as
+	# the common-section lumen it replaced, caught one run later. The junction openings are not
+	# left untested: `duct_narrowest()` measures what is open across each one.
+	var ends := DUCT_SHEET + margin
+	for run: Array in DUCT_RUNS:
+		var low := float(run[2]) + DUCT_SHEET
+		var high := float(run[3]) - DUCT_SHEET
+		out.append(AABB(
+			Vector3(DUCT_INNER_X.x + margin, low + margin, float(run[0]) + ends),
+			Vector3(DUCT_INNER_X.y - DUCT_INNER_X.x - margin * 2.0, high - low - margin * 2.0,
+				float(run[1]) - float(run[0]) - ends * 2.0)))
+	return out
+
+
+## The narrowest clear height anywhere along the path: inside each run, and across each junction
+## where one run hands over to the next. **This is the number the 167 mm pinch was really about.**
+## A straight prism's common section was the right measure while the duct was straight; with a
+## chamber in it, the limit is whichever port or run is tightest.
+static func duct_narrowest() -> float:
+	var least := INF
+	for run: Array in DUCT_RUNS:
+		least = minf(least, float(run[3]) - float(run[2]) - DUCT_SHEET * 2.0)
+	for i: int in DUCT_RUNS.size() - 1:
+		var here: Array = DUCT_RUNS[i]
+		var next: Array = DUCT_RUNS[i + 1]
+		# What is open across the joint: the overlap of the two clear sections.
+		var shared := minf(float(here[3]), float(next[3])) - maxf(float(here[2]), float(next[2])) - DUCT_SHEET * 2.0
+		least = minf(least, shared)
+	return least
 
 
 ## The duct tube alone, without the port pieces that replace the hood's end panel. The port is as

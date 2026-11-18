@@ -308,10 +308,12 @@ func _run() -> void:
 		"its X matches Codex's envelope: %.3f..%.3f against 6.158..6.362" % [duct_low.x, duct_high.x])
 	_check(absf(duct_high.y - 2.454) < 0.001 and absf(duct_low.y - 2.218) < 0.001,
 		"and its Y: %.3f..%.3f against 2.218..2.454" % [duct_low.y, duct_high.y])
-	# What the stepped transition costs, printed rather than left for someone to work out.
-	var clear := (Fitout.duct_lumen()[0] as AABB).size.y
-	print("RAMEN_INFO the continuous clear height through the step is %.0f mm; Codex's sloped candidate keeps about 199" % (clear * 1000.0))
-	_check(clear > 0.15, "the duct still carries a usable continuous section: %.0f mm" % (clear * 1000.0))
+	# The narrowest clear section anywhere along the path — inside each run and across each
+	# junction. The old step pinched this to 167 mm and Codex rejected it; the chamber holds the
+	# full port width because the path drops INSIDE it rather than through a shared prism.
+	var clear := Fitout.duct_narrowest()
+	print("RAMEN_INFO the narrowest clear section along the duct is %.0f mm; the rejected step pinched it to 167" % (clear * 1000.0))
+	_check(clear >= 0.199, "the duct holds its port width the whole way: %.0f mm" % (clear * 1000.0))
 	# **It butts the sleeve and never enters it.** 204 mm outer will not fit a 200 mm bore.
 	_check(absf(duct_high.z - 8.85) < 0.001,
 		"it stops dead on the sleeve's indoor face rather than entering the bore: %.3f against 8.85" % duct_high.z)
