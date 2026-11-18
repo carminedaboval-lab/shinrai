@@ -204,14 +204,61 @@ func _run() -> void:
 	# ---- what it is NOT ----
 	# The handoff is explicit that first collision is a separate deliberate decision. The report
 	# claiming so is not evidence; the built tree is.
-	var bodies := 0
 	var lights := 0
 	for node: Node in sign.find_children("*", "", true, false):
-		if node is CollisionObject3D or node is CollisionShape3D: bodies += 1
 		if node is Light3D: lights += 1
-	_check(bodies == 0 and not bool(report.collision_created),
-		"it has no collider, because a first one here is a separate decision: %d in the tree" % bodies)
-	_check(lights == 0 and int(report.lights_created) == 0, "and no lights of its own: %d" % lights)
+	_check(lights == 0 and int(report.lights_created) == 0, "it has no lights of its own: %d" % lights)
+
+	# ---- deliberate solidity ----
+	#
+	# The producer still creates nothing physical; that division is deliberate and stays. What is
+	# new is the installer's own four shapes, because a 76 mm steel pole on a pavement that a
+	# player walks through is the one defect here you meet with your body rather than your eyes.
+	_check(not bool(report.collision_created),
+		"the producer still creates no collider of its own, as reviewed")
+	var bodies: Array = sign.find_children("*", "CollisionObject3D", true, false)
+	var shapes: Array = sign.find_children("*", "CollisionShape3D", true, false)
+	var solid: Dictionary = report.get("collision", {})
+	print("POST_INFO solidity: %d body, %d shapes, layer %d mask %d, omitting %s" % [
+		bodies.size(), shapes.size(), int(solid.get("layer", -1)), int(solid.get("mask", -1)), str(solid.get("omitted", []))])
+	_check(bodies.size() == 1, "one body carries it all, not one per member: %d" % bodies.size())
+	_check(shapes.size() == 4 and int(solid.get("shapes", 0)) == 4,
+		"four shapes — post, flange and an arm each: %d" % shapes.size())
+	_check(int(solid.get("layer", -1)) == 1 and int(solid.get("mask", -1)) == 0,
+		"on layer 1 with mask 0, like the house: it is detected, it does not detect")
+	var hulls := 0
+	for node: CollisionShape3D in shapes:
+		if node.shape is ConvexPolygonShape3D: hulls += 1
+	_check(hulls == 2 and int(solid.get("arms", 0)) == 2,
+		"the arms are real hulls, not boxes overhanging the arrow tip by 90 mm: %d" % hulls)
+
+	# **Solid where it is, not merely solid.** A collider of the wrong radius or in the wrong place
+	# stops a ray just as convincingly, so both rays below check WHERE they stop.
+	for i: int in 4: await physics_frame
+	var space := sign.get_world_3d().direct_space_state
+	var waist := sign.global_position.y + 1.0
+	var across := PhysicsRayQueryParameters3D.create(
+		Vector3(AT.x - 0.5, waist, AT.y), Vector3(AT.x + 0.5, waist, AT.y))
+	var at_post: Dictionary = space.intersect_ray(across)
+	var want_post: float = AT.x - POST_RADIUS
+	_check(not at_post.is_empty() and absf((at_post.position as Vector3).x - want_post) < 0.001,
+		"a ray at waist height stops on the post's own surface: %.4f against %.4f" % [
+			(at_post.position as Vector3).x if not at_post.is_empty() else NAN, want_post])
+	# And the far arm's tip, which tests the hull's reach and its bearing at once: arm 0 points -X,
+	# so its point is 0.93 m that way and nothing should stop the ray before it.
+	var high := sign.global_position.y + float(ARM_HEIGHTS[0])
+	var along := PhysicsRayQueryParameters3D.create(
+		Vector3(AT.x - 1.4, high, AT.y), Vector3(AT.x - 0.5, high, AT.y))
+	var at_arm: Dictionary = space.intersect_ray(along)
+	var want_arm: float = AT.x - ARM_LENGTH
+	_check(not at_arm.is_empty() and absf((at_arm.position as Vector3).x - want_arm) < 0.002,
+		"and one at the lower arm stops at its point, 0.93 m along its bearing: %.4f against %.4f" % [
+			(at_arm.position as Vector3).x if not at_arm.is_empty() else NAN, want_arm])
+	# **The hazard this collider created.** `_settle` casts straight down the post's axis, so the
+	# instant the post was solid its own flange became the first thing in the way — and a post that
+	# settles on itself rises 20 mm per build, which looks like nothing and is a feedback loop.
+	_check(absf(sign.global_position.y - (support + 0.020)) > 0.001,
+		"and the post did not settle on its own flange: %.4f, not %.4f" % [sign.global_position.y, support + 0.020])
 	_check(not bool(report.route_verified), "route_verified is false, because nobody has walked it")
 
 	print("POST_DONE passed=%d failed=%d" % [passed, failed])

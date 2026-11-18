@@ -31,6 +31,14 @@ const ARM_BOTTOM := 2.11
 ## and `.088` are not the same float and the grain of a reviewed artifact is not worth a tidier line.
 const ARM_HALF_HEIGHT := 0.09
 const ARM_HALF_DEPTH := 0.012
+## The arm's outline and the half-depth of its metal edge, named because they are also the shape
+## anything solid should take. `map1_shop_row_wayfinding.gd` builds its collision hull from these,
+## so the hull and the drawn arm cannot drift apart: a box proxy to the arrow tip would overhang
+## the taper by up to 90 mm, and a copied polygon would be correct exactly until someone edited one.
+## A plain Array, not a `PackedVector2Array`: packed arrays are not constant expressions, so this
+## is converted where a polygon is wanted rather than declared as one.
+const ARM_OUTLINE := [Vector2(.070, -.090), Vector2(.740, -.090), Vector2(.930, 0), Vector2(.740, .090), Vector2(.070, .090)]
+const ARM_EDGE_HALF_DEPTH := 0.010
 
 var errors: Array[String] = []
 var glyph_records: Array = []
@@ -170,7 +178,7 @@ func _plane(tool: SurfaceTool, polygon: PackedVector2Array, z: float, normal: Ve
 ## The arm: a recessed painted face inside a bevelled metal edge, built as two surfaces of one mesh
 ## so the paint and the hardware keep their own material rather than sharing one.
 func _body(parent: Node3D) -> void:
-	var outer := PackedVector2Array([Vector2(.070, -.090), Vector2(.740, -.090), Vector2(.930, 0), Vector2(.740, .090), Vector2(.070, .090)])
+	var outer := PackedVector2Array(ARM_OUTLINE)
 	var inner := PackedVector2Array([Vector2(.072, -.088), Vector2(.739, -.088), Vector2(.9265, 0), Vector2(.739, .088), Vector2(.072, .088)])
 	var faces := SurfaceTool.new()
 	faces.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -183,16 +191,16 @@ func _body(parent: Node3D) -> void:
 	edge.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k: int in outer.size():
 		var next: int = (k + 1) % outer.size()
-		var a := Vector3(outer[k].x, outer[k].y, .010)
-		var b := Vector3(outer[next].x, outer[next].y, .010)
-		var c := Vector3(outer[next].x, outer[next].y, -.010)
-		var d := Vector3(outer[k].x, outer[k].y, -.010)
+		var a := Vector3(outer[k].x, outer[k].y, ARM_EDGE_HALF_DEPTH)
+		var b := Vector3(outer[next].x, outer[next].y, ARM_EDGE_HALF_DEPTH)
+		var c := Vector3(outer[next].x, outer[next].y, -ARM_EDGE_HALF_DEPTH)
+		var d := Vector3(outer[k].x, outer[k].y, -ARM_EDGE_HALF_DEPTH)
 		var normal := Vector3(b.y - a.y, a.x - b.x, 0).normalized()
 		_triangle(edge, a, b, c, normal)
 		_triangle(edge, a, c, d, normal)
 		for side: int in [-1, 1]:
-			var oa := Vector3(outer[k].x, outer[k].y, float(side) * .010)
-			var ob := Vector3(outer[next].x, outer[next].y, float(side) * .010)
+			var oa := Vector3(outer[k].x, outer[k].y, float(side) * ARM_EDGE_HALF_DEPTH)
+			var ob := Vector3(outer[next].x, outer[next].y, float(side) * ARM_EDGE_HALF_DEPTH)
 			var ia := Vector3(inner[k].x, inner[k].y, float(side) * ARM_HALF_DEPTH)
 			var ib := Vector3(inner[next].x, inner[next].y, float(side) * ARM_HALF_DEPTH)
 			var bevel_normal: Vector3 = (normal + Vector3(0, 0, float(side))).normalized()
