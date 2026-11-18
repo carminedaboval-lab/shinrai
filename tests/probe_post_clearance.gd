@@ -120,5 +120,47 @@ func _run() -> void:
 		print("GAP_PASS along %s  starts %s, travels %.2f of the way before contact" % [
 			axis, "blocked" if start_blocked else "clear", float(travel[0]) if travel.size() > 0 else -1.0])
 
+	# ---- Codex's two proposed corridors, walked with real physics ----
+	#
+	# Its source cross-section supplies what my clearance rays could not: they run at waist height,
+	# so a 0.13 m kerb 2.21 m away is invisible to them by construction. "Nothing within 8 m" meant
+	# no wall, not open ground. Its measured lines are the flat footway at Z −440.000 and the apron
+	# at Z −437.800, over X −275.0 to −272.8, and it asked for actual queries on them rather than
+	# more source arithmetic.
+	#
+	# The apron falls about 59 mm per metre, so a capsule held at one height would plough into it
+	# or float. Each sample finds its own support first, which is what Codex meant by not reusing
+	# the flat-footway height.
+	for line: Array in [["flat footway", -440.000], ["sloped apron", -437.800]]:
+		var z: float = line[1]
+		var blocked := 0
+		var unsupported := 0
+		var samples := 0
+		var lowest := INF
+		var highest := -INF
+		var x := -275.0
+		while x <= -272.8001:
+			samples += 1
+			var probe := Vector3(x, at.y + 2.0, z)
+			var down := PhysicsRayQueryParameters3D.create(probe, probe - Vector3(0, 4.0, 0))
+			down.exclude = mine
+			var floor: Dictionary = space.intersect_ray(down)
+			if floor.is_empty():
+				unsupported += 1
+				x += 0.1
+				continue
+			var support: float = (floor.position as Vector3).y
+			lowest = minf(lowest, support)
+			highest = maxf(highest, support)
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = capsule
+			query.transform = Transform3D(Basis.IDENTITY, Vector3(x, support + CAPSULE_HEIGHT * 0.5 + STAND_CLEAR, z))
+			query.margin = 0.001
+			query.collide_with_areas = false
+			if not space.intersect_shape(query, 1).is_empty(): blocked += 1
+			x += 0.1
+		print("GAP_LINE %-14s Z %.3f: %d samples, %d blocked, %d unsupported, support %.4f..%.4f" % [
+			line[0], z, samples, blocked, unsupported, lowest, highest])
+
 	print("GAP_DONE")
 	quit(0)
