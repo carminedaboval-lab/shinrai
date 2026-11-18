@@ -35,6 +35,8 @@ const BORE_MIN := Vector3(-0.10, -0.10, -0.075)
 const BORE_MAX := Vector3(0.10, 0.10, 0.075)
 const EXIT_FROM := Vector3(0.0, -0.13, -0.145)
 const EXIT_TO := Vector3(0.0, 0.0, -0.145)
+## The player capsule's radius, for saying what a clearance figure means rather than implying it.
+const CAPSULE_RADIUS := 0.36
 
 var passed := 0
 var failed := 0
@@ -193,10 +195,20 @@ func _run() -> void:
 	_check(in_well == 0, "both burner wells are open holes, not squares drawn on a plate: %s" % (
 		"clear" if in_well == 0 else ", ".join(PackedStringArray(blocked))))
 
-	# The loot marker sits in the working aisle. The bench must not reach it.
+	# The loot marker sits in the working aisle, and this says exactly what it measures.
+	#
+	# It was worded "the bench leaves the loot marker reachable", which it does not test: this is
+	# the distance from a POINT to the bench front, and says nothing about capsule occupancy, the
+	# interaction target, crouch or standing reach, line of sight, or whether a controller can
+	# walk there. Codex caught the overstatement and did the arithmetic I had skipped — with a
+	# 0.36 m capsule the spare is 75 mm, which is tight rather than comfortable. The number is
+	# printed so it cannot hide behind the word "reachable".
 	var loot_gap: float = bench_low.x - 5.525
-	print("RAMEN_INFO the loot marker at (5.525, 4.50) is %.3f m clear of the bench front" % loot_gap)
-	_check(loot_gap > 0.2, "the bench leaves the loot marker reachable: %.3f m" % loot_gap)
+	var capsule_spare: float = loot_gap - CAPSULE_RADIUS
+	print("RAMEN_INFO the loot marker at (5.525, 4.50) is %.3f m from the bench front; a %.2f m capsule standing on it has %.0f mm of lateral spare" % [
+		loot_gap, CAPSULE_RADIUS, capsule_spare * 1000.0])
+	_check(loot_gap > 0.2, "the bench front stops clear of the loot point: %.3f m, which is a distance and not a reachability result" % loot_gap)
+	_check(capsule_spare > 0.0, "and a standing capsule on that point is not inside the bench: %.0f mm spare" % (capsule_spare * 1000.0))
 	# And the bench must not have wandered into the vent, which is on the far wall.
 	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
 
@@ -238,6 +250,32 @@ func _run() -> void:
 		else: taken[hit] = true
 	_check(unpaired == 0,
 		"and every one of them has its twin in the other, to 1.5 mm: %d without one" % unpaired)
+
+	# **The bench needs the same evidence, and Codex was right to say so.** Everything above about
+	# the bench reads `bench_boxes()` — source data. That the decorator appends those records
+	# correctly does not establish that the kit emitted them, which is a different claim and the
+	# one a player actually sees. So the same extraction runs over the bench's own neighbourhood.
+	var bench_box := AABB(bench_low - Vector3.ONE * 0.05, (bench_high - bench_low) + Vector3.ONE * 0.10)
+	var look_bench := _triangles_near(look, look, bench_box)
+	var full_bench := _triangles_near(full, full, bench_box)
+	print("RAMEN_INFO round the bench, LOOK emits %d opaque triangles and FULL emits %d" % [look_bench.size(), full_bench.size()])
+	_check(look_bench.size() >= 108,
+		"the bench is really emitted, not merely specified: %d triangles, against 108 for nine plain boxes" % look_bench.size())
+	_check(look_bench.size() == full_bench.size(),
+		"LOOK and FULL emit the same number there: %d and %d" % [look_bench.size(), full_bench.size()])
+	var bench_unpaired := 0
+	var bench_taken := {}
+	for a: Vector3 in look_bench:
+		var hit := -1
+		for j: int in full_bench.size():
+			if bench_taken.has(j): continue
+			if a.distance_to(full_bench[j]) < 0.0015:
+				hit = j
+				break
+		if hit < 0: bench_unpaired += 1
+		else: bench_taken[hit] = true
+	_check(bench_unpaired == 0, "and each has its twin to 1.5 mm: %d without one" % bench_unpaired)
+
 	look.free()
 	full.free()
 
