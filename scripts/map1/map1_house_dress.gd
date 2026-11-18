@@ -834,8 +834,32 @@ static func _windows(c: Dictionary) -> void:
 
 static func _fixtures(c: Dictionary) -> void:
 	var layout: Dictionary = c.layout
-	# The shoe cupboard, on the genkan's free side.
-	if layout.has("genkan") and not is_nan(float(layout.get("genkan_free_x", NAN))):
+	# The shoe cupboard, on the genkan's free side — **but only where there is somewhere to step
+	# out of them.**
+	#
+	# You take your shoes off in Japan where there is tatami to stand on. A restaurant with a
+	# zashiki room has a 下駄箱 inside its door; a ramen counter, a coffee shop or a convenience
+	# store does not, and you keep your shoes on from the street to the stool. The plan could not
+	# tell the difference, because of a one-argument asymmetry in `map1_house_rules.gd`:
+	#
+	#     "centre", "side_left", "side_right": layout = _hall_plan(which, size, floors, dice, recess, genkan)
+	#     "back":                              layout = _back_plan(size, floors, dice, recess, genkan, kind == "shop")
+	#
+	# `_back_plan` is told it is building a shop. `_hall_plan` is not, and sets `genkan` and
+	# `genkan_free_x` unconditionally, so every centre or side-hall shop was handed a dwelling's
+	# entrance hall and this put a cupboard in it.
+	#
+	# Measured before the change (`tests/probe_shop_genkan.gd`): of 93 businesses with a readable
+	# plan, 60 had a shoe cupboard and only 23 had any tatami. The 38 that did not included nine
+	# ramen shops, six sushi counters, two coffee shops and **five convenience stores**. Nobody
+	# takes their shoes off in a konbini.
+	#
+	# Only a NAMED trade is held to this. A dwelling keeps its cupboard unconditionally, and so
+	# does an unnamed shop box, which may well be a shop-house someone lives above. The genkan
+	# itself is left alone: its step is layout geometry, and moving it would shift floors, walls
+	# and collision, which is a larger question than a piece of furniture.
+	var trade_floor: bool = c.has("business") and not bool((c.features as Dictionary).get("washitsu", false))
+	if layout.has("genkan") and not trade_floor and not is_nan(float(layout.get("genkan_free_x", NAN))):
 		var genkan: Rect2 = layout.genkan
 		var x := float(layout.genkan_free_x)
 		if genkan.size.y >= 0.85:
