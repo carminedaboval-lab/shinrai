@@ -22,6 +22,7 @@ const Plaza := preload("res://scripts/map1/map1_plaza.gd")
 ## Preloading the planting module costs nothing: it preloads no asset itself, fetching the iris
 ## only inside `install`, after the flag.
 const PlazaPlanting := preload("res://scripts/map1/map1_plaza_planting.gd")
+const StreetShrine := preload("res://scripts/map1/map1_street_shrine.gd")
 const CurveMirrors := preload("res://scripts/map1/map1_curve_mirrors.gd")
 var curve_mirrors: Node3D
 const Street := preload("res://scripts/map1/map1_street.gd")
@@ -122,6 +123,11 @@ var original_cafe_craft := false
 ## it was chosen over — see `map1_plaza_planting.gd`.
 var plaza_planting := false
 var plaza_planting_report: Dictionary = {}
+## The roadside shrines. **On**, unlike the planting flag above, because this is geometry authored
+## here in the project's own style rather than an outside model, so no licence question applies to
+## it — and because the owner asked for "places with little shrines" by name.
+var street_shrines := true
+var street_shrine_report: Dictionary = {}
 ## How far apart probes sit along a street, and how big each box is.
 ##
 ## **Godot's reflection atlas holds 32 probes.** At 40 m spacing this made 45 and the renderer
@@ -194,6 +200,10 @@ func _ready() -> void:
 		plaza_planting_report = PlazaPlanting.install(self, self)
 	if with_world: ShopRowBoards.install(self)
 	curve_mirrors = CurveMirrors.install(self)   # at blind lane corners, clear of gates and lowered kerbs
+	# The roadside hokora the plan has been asking for since the map was generated: it sites 21
+	# `street shrine` spaces and nothing has ever built one. Only the plot near the finished homes
+	# lane is built, because the other twenty are 277 m to 1,028 m from any real street.
+	if street_shrines: street_shrine_report = StreetShrine.install(self)
 	if with_player: _spawn_player()
 	report = {"boxes": (data.boxes as Array).size(), "trees": (data.trees as Array).size(), "build_ms": Time.get_ticks_msec() - started}
 	print("MAP1_BLOCKOUT ", JSON.stringify(report))

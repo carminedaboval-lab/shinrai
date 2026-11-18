@@ -58,6 +58,10 @@ const GLAZED_ROUGH := 0.18
 const PLASTIC_ROUGH := 0.12
 ## Cut and polished granite: kerbstones, entrance thresholds, plaza paving.
 const POLISHED_STONE_ROUGH := 0.25
+## Granite left out in the weather for decades: a roadside shrine, an old gatepost, a worn step.
+## Between polished stone and the city's matte default, because that is where weathered granite
+## sits — it has lost its polish but it is still stone, not render.
+const WEATHERED_STONE_ROUGH := 0.62
 ## A lived-on indoor floor: lacquered boards or cushion-floor vinyl, waxed but walked on.
 const INDOOR_FLOOR_ROUGH := 0.28
 ## Glazed ceramic tile in a porch or a wet room.
@@ -104,6 +108,8 @@ static func of(which: String) -> StandardMaterial3D:
 			material.metallic_specular = 0.6
 		"polished_stone":
 			material.roughness = POLISHED_STONE_ROUGH
+		"weathered_stone":
+			material.roughness = WEATHERED_STONE_ROUGH
 		"indoor_floor":
 			material.roughness = INDOOR_FLOOR_ROUGH
 		"tile":
@@ -120,5 +126,5 @@ static func of(which: String) -> StandardMaterial3D:
 static func classes() -> Array:
 	return [
 		"galvanised", "stainless", "aluminium", "brass", "painted",
-		"glazed", "plastic", "polished_stone", "indoor_floor", "tile",
+		"glazed", "plastic", "polished_stone", "weathered_stone", "indoor_floor", "tile",
 	]
