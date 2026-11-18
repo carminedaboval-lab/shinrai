@@ -356,6 +356,36 @@ func _run() -> void:
 		else: bench_taken[hit] = true
 	_check(bench_unpaired == 0, "and each has its twin to 1.5 mm: %d without one" % bench_unpaired)
 
+	# **Is the broth actually visible, or sealed under a lid?**
+	#
+	# The record check below says the broth sits under the rim, and it passed perfectly while both
+	# pots were closed cylinders: `ShellMesh.drum` caps BOTH ends, so each pot had a steel lid over
+	# its contents and nothing at the record level could tell. Codex found it by reading the
+	# primitive. The only way to answer it is to look at emitted geometry down the pot's axis.
+	#
+	# A column on each pot's centreline, from just above the broth to above the lip. The lip ring
+	# sits at r + 0.012, far outside this column, so anything found in it is a cap.
+	var lidded := 0
+	for pot: Dictionary in Fitout.POTS:
+		var stand_y: float = Fitout.BENCH_TOP_Y + Fitout.BENCH_TOP.y * 0.5 + Fitout.HOB_RISE
+		var broth_top: float = stand_y + float(pot.tall) - Fitout.POT_BROTH_BELOW + 0.002
+		var rim: float = stand_y + float(pot.tall) + Fitout.POT_LIP_TALL + 0.005
+		var column := AABB(Vector3(Fitout.BENCH_X - 0.10, broth_top + 0.003, float(pot.z) - 0.10),
+			Vector3(0.20, rim - broth_top, 0.20))
+		var over := _triangles_near(look, look, column)
+		if not over.is_empty(): lidded += 1
+		print("RAMEN_INFO above the broth in the pot at z %.2f: %d emitted triangles (0 means you can see into it)" % [
+			float(pot.z), over.size()])
+	_check(lidded == 0, "neither pot has a lid over its broth: %d do" % lidded)
+	# And the broth must really be there to see, not merely absent of a cap.
+	var broth_seen := 0
+	for pot: Dictionary in Fitout.POTS:
+		var stand_y: float = Fitout.BENCH_TOP_Y + Fitout.BENCH_TOP.y * 0.5 + Fitout.HOB_RISE
+		var at_broth: float = stand_y + float(pot.tall) - Fitout.POT_BROTH_BELOW
+		var disc := AABB(Vector3(Fitout.BENCH_X - 0.10, at_broth - 0.006, float(pot.z) - 0.10), Vector3(0.20, 0.012, 0.20))
+		if not _triangles_near(look, look, disc).is_empty(): broth_seen += 1
+	_check(broth_seen == Fitout.POTS.size(), "and there is broth in both to look at: %d of %d" % [broth_seen, Fitout.POTS.size()])
+
 	look.free()
 	full.free()
 

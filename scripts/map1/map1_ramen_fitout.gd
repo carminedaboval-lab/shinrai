@@ -96,6 +96,9 @@ const POT_BROTH_INSET := 0.02
 const POT_BROTH_BELOW := 0.01
 const POT_SIDES := 20
 const BROTH := Color("#a87a3e")
+## The original's own pot tint, not the bench's steel. Codex spotted the substitution; keeping
+## the source tint costs nothing and the pots are not the same metal as the range.
+const POT_STEEL := Color("#b6babc")
 
 ## **The folded hood, read out of `midori_yakitori_layout.gd:64-72` rather than invented.**
 ##
@@ -326,9 +329,14 @@ static func pot_drums() -> Array:
 		var radius := float(pot.radius)
 		var tall := float(pot.tall)
 		var at_z := float(pot.z)
-		out.append([Vector3(BENCH_X, stand + tall * 0.5, at_z), radius, tall, POT_SIDES, STEEL])
-		out.append([Vector3(BENCH_X, stand + tall + POT_LIP_TALL * 0.5, at_z), radius + POT_LIP, POT_LIP_TALL, POT_SIDES, STEEL])
-		out.append([Vector3(BENCH_X, stand + tall - POT_BROTH_BELOW, at_z), radius - POT_BROTH_INSET, 0.004, POT_SIDES, BROTH])
+		# **Open at the top.** A drum caps both ends by default, so the first version of these
+		# pots was a sealed cylinder with a steel lid and the broth underneath it, invisible —
+		# while the record check "broth below the rim" passed perfectly. The body keeps its
+		# bottom (a pot has one, even if it never shows) and loses its lid; the lip is a ring and
+		# has neither; the broth keeps both, because its top face IS the broth you see.
+		out.append([Vector3(BENCH_X, stand + tall * 0.5, at_z), radius, tall, POT_SIDES, POT_STEEL, false, true])
+		out.append([Vector3(BENCH_X, stand + tall + POT_LIP_TALL * 0.5, at_z), radius + POT_LIP, POT_LIP_TALL, POT_SIDES, POT_STEEL, false, false])
+		out.append([Vector3(BENCH_X, stand + tall - POT_BROTH_BELOW, at_z), radius - POT_BROTH_INSET, 0.004, POT_SIDES, BROTH, true, true])
 	return out
 
 

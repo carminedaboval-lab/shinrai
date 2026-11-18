@@ -185,7 +185,16 @@ func ring(frame: Transform3D, radius: float, band: float, width: float, sides: i
 
 ## An upright prism with `sides` flat faces round it (a paper lantern, a bowl): its middle at
 ## the frame's origin, its axis the frame's y.
-func drum(frame: Transform3D, radius: float, height: float, sides: int, color: Color) -> void:
+## `cap_top` and `cap_bottom` default true, so every existing caller gets exactly the closed
+## cylinder it has always had. Turn one off for something that is genuinely open at that end: a
+## pot, a pipe, a ring, a bin.
+##
+## This is not a cosmetic option. A drum has always emitted a full triangle fan at BOTH ends, and
+## a stockpot built from one is a sealed cylinder with a steel lid — so the broth inside it, and
+## anything else, is invisible from above while every record-level check still passes. (Found by
+## Codex, 2026-11-18. I had read this function earlier the same night to learn where `frame` put
+## the drum, got my answer on the second line, and never registered the two fans below it.)
+func drum(frame: Transform3D, radius: float, height: float, sides: int, color: Color, cap_top: bool = true, cap_bottom: bool = true) -> void:
 	var up := Vector3(0.0, height * 0.5, 0.0)
 	for n: int in sides:
 		var a0 := TAU * float(n) / float(sides)
@@ -193,8 +202,8 @@ func drum(frame: Transform3D, radius: float, height: float, sides: int, color: C
 		var p0 := Vector3(cos(a0), 0.0, sin(a0)) * radius
 		var p1 := Vector3(cos(a1), 0.0, sin(a1)) * radius
 		quad(frame * (p0 - up), frame * (p1 - up), frame * (p1 + up), frame * (p0 + up), frame.basis * (p0 + p1), color)
-		triangle(frame * up, frame * (p0 + up), frame * (p1 + up), frame.basis.y, color)
-		triangle(frame * -up, frame * (p0 - up), frame * (p1 - up), -frame.basis.y, color)
+		if cap_top: triangle(frame * up, frame * (p0 + up), frame * (p1 + up), frame.basis.y, color)
+		if cap_bottom: triangle(frame * -up, frame * (p0 - up), frame * (p1 - up), -frame.basis.y, color)
 
 
 ## Flat shapes given as loose triangles (three corners each) in the frame's own x and y, made

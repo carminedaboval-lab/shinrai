@@ -512,7 +512,12 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		kit.shell.ring(Transform3D(Basis(Vector3.UP, float(entry[2])), entry[0]), float(entry[1]), 0.035, 0.035, 10, entry[3])
 	# Upright prisms, and the words on signs: both go into the house's one mesh.
 	for entry: Array in spec.get("drums", []):
-		kit.shell.drum(Transform3D(Basis.IDENTITY, entry[0]), float(entry[1]), float(entry[2]), int(entry[3]), entry[4])
+		# Entries 5 and 6, when present, say whether the ends are capped; absent means both, which
+		# is what every drum has always been. A pot needs its top open or its contents are sealed
+		# under a steel lid that no record-level check can see.
+		kit.shell.drum(Transform3D(Basis.IDENTITY, entry[0]), float(entry[1]), float(entry[2]), int(entry[3]), entry[4],
+			bool(entry[5]) if entry.size() > 5 else true,
+			bool(entry[6]) if entry.size() > 6 else true)
 	for entry: Array in spec.get("signs", []):
 		# A small sign may ask for a coarser cut of its curves (entry 6); a shop's sign does not.
 		var shape := sign_shape(str(entry[0]), float(entry[6]) if entry.size() > 6 else 2.5)
