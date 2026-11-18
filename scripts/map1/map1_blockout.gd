@@ -132,6 +132,11 @@ var street_shrine_report: Dictionary = {}
 ## existing building that the owner has not seen, and the agreement with Codex is that nothing is
 ## enabled before its staged effect has been shown and reviewed. Turning it on is one line.
 var ramen_fitout := false
+## The one pedestrian fingerpost on the shop row, promoted from Codex's reviewed staging post.
+## **Off**, for the same reason as the vent above and not a different one: Codex judges it ready,
+## which is a colleague's judgement, and the owner has not seen it. Turning it on is one line.
+var shop_row_wayfinding := false
+var shop_row_wayfinding_report: Dictionary = {}
 ## How far apart probes sit along a street, and how big each box is.
 ##
 ## **Godot's reflection atlas holds 32 probes.** At 40 m spacing this made 45 and the renderer

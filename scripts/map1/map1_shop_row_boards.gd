@@ -4,6 +4,7 @@ const Kit := preload("res://scripts/interior_kit/house_kit.gd")
 const Shell := preload("res://scripts/interior_kit/shell_mesh.gd")
 const CoinParking := preload("res://scripts/map1/map1_shop_parking.gd")
 const PlazaFurniture := preload("res://scripts/map1/map1_plaza_furniture.gd")
+const Wayfinding := preload("res://scripts/map1/map1_shop_row_wayfinding.gd")
 const SignalShader := preload("res://scripts/map1/map1_shop_signal.gdshader")
 const INK := Color("#29423c")
 const PAPER := Color("#f2e8cd")
@@ -24,6 +25,9 @@ static func install(map: Node3D) -> void:
 	if not found: return
 	CoinParking.install(map)
 	PlazaFurniture.install(map)
+	# The one fingerpost. It reads `map.shop_row_wayfinding` itself and does nothing while that is
+	# false, so this stays a single unconditional line like its neighbours.
+	map.shop_row_wayfinding_report = Wayfinding.install(map)
 	var row:=Node3D.new()
 	row.name="ShopRowBoards"
 	map.add_child(row)
