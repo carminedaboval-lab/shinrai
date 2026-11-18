@@ -29,6 +29,12 @@ const NODE_NAME := "ShopRowWayfinding"
 ## nothing here may add it a second time.
 const AT := Vector2(-273.8, -438.65)
 const LIFT := 0.012
+## How far above and below the provisional height to look for the paving that actually carries the
+## post. `on_ground` answers from the terrain heightmap, and the shop row's paving is built on top
+## of it: at this spot the accepted capture found its support 97 mm higher. A post placed on the
+## datum alone has its flange buried in the pavement, which no view from standing height shows.
+const SETTLE_ABOVE := 0.60
+const SETTLE_BELOW := 0.30
 
 ## The agreed wording and bearings. The cafe arm points east to the existing zebra; the accepted
 ## route then crosses north and turns left, west, to the actual door. That sentence is why the
@@ -62,12 +68,47 @@ static func install(map: Node3D) -> Dictionary:
 	map.add_child(sign)
 	# `on_ground` applies the lift. The root keeps identity yaw and scale; each arm carries its own
 	# yaw from its bearing, which is the producer's business and not this one's.
-	sign.global_position = map.on_ground(AT.x, AT.y, LIFT)
+	var provisional: Vector3 = map.on_ground(AT.x, AT.y, LIFT)
+	sign.global_position = provisional
 	report["installed"] = true
-	report["at"] = sign.global_position
 	report["posts"] = 1
 	report["route_verified"] = false
+	report["provisional_at"] = provisional
+	report["at"] = provisional
+	report["settled"] = false
+	# Started, not awaited: the caller runs inside `_ready` and the paving has no collider to find
+	# until physics has registered it. The report is the same object the caller stores, so the
+	# settled height reaches it.
+	_settle(sign, report)
 	return report
+
+
+## Put the post on whatever actually carries it, once physics knows the paving is there.
+##
+## The accepted capture of this post did not leave it at `on_ground`. It waited two physics frames
+## and took `max(provisionalY, supportHitY)`, which here is the shop row's paved edge 97 mm above
+## the terrain datum. Reproducing that is the difference between a post standing on the pavement
+## and a post standing in it.
+##
+## `max`, not the support outright: where the paving is lower than the datum, or missing, the
+## terrain answer is the right one. And no second lift — the 12 mm belongs to the datum, and adding
+## it again on top of a support hit would float the flange by exactly the amount nobody notices.
+static func _settle(sign: Node3D, report: Dictionary) -> void:
+	await sign.get_tree().physics_frame
+	await sign.get_tree().physics_frame
+	if not is_instance_valid(sign): return
+	var provisional: Vector3 = report["provisional_at"]
+	var query := PhysicsRayQueryParameters3D.create(
+		Vector3(provisional.x, provisional.y + SETTLE_ABOVE, provisional.z),
+		Vector3(provisional.x, provisional.y - SETTLE_BELOW, provisional.z))
+	query.collide_with_areas = false
+	var hit: Dictionary = sign.get_world_3d().direct_space_state.intersect_ray(query)
+	var support := NAN
+	if not hit.is_empty(): support = (hit.position as Vector3).y
+	sign.global_position = Vector3(provisional.x, provisional.y if is_nan(support) else maxf(provisional.y, support), provisional.z)
+	report["support_y"] = support
+	report["at"] = sign.global_position
+	report["settled"] = true
 
 
 ## The canonical material pass over one built post.

@@ -34,6 +34,10 @@ const ARM_LENGTH := 0.93
 const ARM_HEIGHTS := [2.20, 2.47]
 const AT := Vector2(-273.8, -438.65)
 const LIFT := 0.012
+## From the accepted native v3 capture's receipt, via Codex's correction to its own handoff: the
+## provisional terrain-datum height, and the paved support the post actually stands on.
+const PROVISIONAL_Y := 3.0120000839
+const SUPPORT_Y := 3.1093492508
 const JAPANESE_BAND := 0.065
 const ENGLISH_BAND := 0.030
 const WORDS := [["広場", "Plaza", -1.0], ["珈琲　渡って左", "Cafe: cross, then left", 1.0]]
@@ -140,13 +144,32 @@ func _run() -> void:
 	_check(billboards == 0, "none of them is a billboard or emissive; it is paint on metal: %d" % billboards)
 
 	# ---- where it stands ----
-	var want_at: Vector3 = map.on_ground(AT.x, AT.y, LIFT)
-	_check(sign.global_position.distance_to(want_at) < 0.0005,
-		"it stands on the ground at the reviewed spot: (%.3f, %.3f, %.3f)" % [sign.global_position.x, sign.global_position.y, sign.global_position.z])
-	# The lift applied twice is the quiet one: 12 mm of daylight under a flange nobody photographs.
+	# **Where it stands, which is NOT where `on_ground` puts it.** Codex corrected its own handoff
+	# here: the accepted capture waited two physics frames and took `max(provisionalY, supportY)`,
+	# because the shop row's paving is built on top of the terrain heightmap and sits 97 mm above
+	# it at this spot. The first version of this installer used `on_ground` alone and buried the
+	# flange in the pavement — invisible from standing height, obvious to a ray.
+	var provisional: Vector3 = map.on_ground(AT.x, AT.y, LIFT)
 	var bare: float = map.ground_height(AT.x, AT.y)
-	_check(absf(sign.global_position.y - bare - LIFT) < 0.0005,
-		"and the %.0f mm lift is applied once, not twice: %.4f above ground" % [LIFT * 1000.0, sign.global_position.y - bare])
+	_check(absf(provisional.y - bare - LIFT) < 0.0005,
+		"the provisional height is the datum plus the %.0f mm lift, applied once: %.4f above ground" % [LIFT * 1000.0, provisional.y - bare])
+	_check(absf(provisional.y - PROVISIONAL_Y) < 0.001,
+		"and it matches the capture's recorded provisional %.4f: %.4f" % [PROVISIONAL_Y, provisional.y])
+	_check(bool(report.get("settled", false)), "the installer settled the post rather than leaving it provisional")
+	var support: float = float(report.get("support_y", NAN))
+	_check(not is_nan(support) and support > provisional.y,
+		"it found paving support above the datum, as the capture did: %.4f against %.4f" % [support, provisional.y])
+	_check(absf(sign.global_position.y - maxf(provisional.y, support)) < 0.0005,
+		"and stands on the higher of the two: %.4f" % sign.global_position.y)
+	# The double lift is the quiet one: 12 mm of daylight under a flange nobody photographs.
+	_check(absf(sign.global_position.y - support - LIFT) > 0.0005,
+		"with no second lift on top of the support: %.4f, not %.4f" % [sign.global_position.y, support + LIFT])
+	# Against Codex's receipt from the accepted capture, which is the one figure here this
+	# repository does not get to choose. The installer derives it; it must never hardcode it.
+	_check(absf(sign.global_position.y - SUPPORT_Y) < 0.001,
+		"and it is the reviewed footing %.4f: %.4f" % [SUPPORT_Y, sign.global_position.y])
+	_check(absf(sign.global_position.x - AT.x) < 0.0005 and absf(sign.global_position.z - AT.y) < 0.0005,
+		"the XZ is the reviewed spot, untouched by settling: (%.3f, %.3f)" % [sign.global_position.x, sign.global_position.z])
 	_check(sign.rotation.is_equal_approx(Vector3.ZERO) and sign.scale.is_equal_approx(Vector3.ONE),
 		"the root keeps identity yaw and scale, so each arm's own bearing is the only rotation")
 
