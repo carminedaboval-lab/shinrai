@@ -38,6 +38,38 @@ const GROUP_FLAG := "ramen_fitout"
 const BOX := 185
 const TRADE := "ramen shop"
 
+## **The cooking bench, and the one thing I promised not to do with it.**
+##
+## Codex's hot-station brief gives the bench body and top, and then says the line worth keeping:
+## "A bench with pots alone must not be labelled a functional stove." So the hob here is not a
+## rectangle sitting on a worktop. It is a raised frame with two **real recessed wells** cut
+## through it — five plate pieces around the holes rather than one plate with squares drawn on,
+## the same way the shrine's niche is four pieces round a void and not a dark rectangle painted
+## on a box. The worktop forms the floor of each well, which is what you would actually see
+## looking down into a two-position top, and a shallow element plate sits in each.
+##
+## Stainless, against the right exterior wall, with the native rear worktop left as cold prep.
+## Measurements are Codex's: body centre (6.26, 0.59, 4.90) 0.56 x 0.88 x 1.40 standing on the
+## 0.15 floor, top centre (6.26, 1.045, 4.90) 0.60 x 0.03 x 1.40, hob 0.54 x 1.20 and 0.025 proud.
+## The two wells sit under the pot positions it measured, plot Z 4.55 and 5.20.
+const BENCH_X := 6.26
+const BENCH_Z := 4.90
+const BENCH_BODY := Vector3(0.56, 0.88, 1.40)
+const BENCH_BODY_Y := 0.59
+const BENCH_TOP := Vector3(0.60, 0.03, 1.40)
+const BENCH_TOP_Y := 1.045
+## The hob frame: 0.54 x 1.20 in plan, from the worktop's top face up by this much.
+const HOB_PLAN := Vector2(0.54, 1.20)
+const HOB_RISE := 0.025
+## A well per cooking position, square and open to the worktop below.
+const WELL := 0.22
+const WELL_Z: Array = [4.55, 5.20]
+## The element in the bottom of each well.
+const ELEMENT := Vector3(0.18, 0.006, 0.18)
+
+const STEEL := Color("#a9adb0")
+const STEEL_DARK := Color("#8b8f92")
+
 ## Where the extract leaves: high on the back wall, right of the rear window and below the ceiling.
 const OPENING := {
 	"name": "ramen_extract_rear",
@@ -129,10 +161,71 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		# the cowl is a shell with no bottom. The probe asserts that as a volume test rather than
 		# trusting this paragraph.
 		blocks.append([centre, size3, VENT_PAINT, true, 0.0])
+	for piece: Dictionary in bench_boxes():
+		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
 	spec["blocks"] = blocks
 
 	var out: Dictionary = plan.duplicate()
 	out["spec"] = spec
+	return out
+
+
+## The bench, its worktop, the hob frame cut round two real wells, and the two elements — every
+## piece in plot space, so a check can measure them instead of trusting this.
+##
+## The hob is built as the plate MINUS the wells: a strip each side of them, and three cross
+## pieces before, between and after. Where a well would be, nothing is emitted, so the worktop
+## below is what you see. That is the difference between a hob and a picture of one, and it is
+## the reason this is five pieces and not one.
+static func bench_boxes() -> Array:
+	var out: Array = []
+	out.append({"id": "bench_body", "centre": Vector3(BENCH_X, BENCH_BODY_Y, BENCH_Z), "size": BENCH_BODY, "colour": STEEL_DARK})
+	out.append({"id": "bench_top", "centre": Vector3(BENCH_X, BENCH_TOP_Y, BENCH_Z), "size": BENCH_TOP, "colour": STEEL})
+
+	var top_face := BENCH_TOP_Y + BENCH_TOP.y * 0.5          # the worktop's upper surface
+	var hob_y := top_face + HOB_RISE * 0.5
+	var half_x := HOB_PLAN.x * 0.5
+	var well_half := WELL * 0.5
+	# The two strips left and right of the wells, running the hob's whole length.
+	var side := (HOB_PLAN.x - WELL) * 0.5
+	for way: float in [-1.0, 1.0]:
+		out.append({
+			"id": "hob_side", "colour": STEEL,
+			"centre": Vector3(BENCH_X + way * (half_x - side * 0.5), hob_y, BENCH_Z),
+			"size": Vector3(side, HOB_RISE, HOB_PLAN.y)})
+	# And the cross pieces: before the first well, between the two, after the second. Each is
+	# worked out from the well edges rather than written down, so moving a well moves its frame.
+	var front := BENCH_Z - HOB_PLAN.y * 0.5
+	var back := BENCH_Z + HOB_PLAN.y * 0.5
+	var edges: Array = [front, float(WELL_Z[0]) - well_half, float(WELL_Z[0]) + well_half,
+		float(WELL_Z[1]) - well_half, float(WELL_Z[1]) + well_half, back]
+	for pair: int in [0, 2, 4]:
+		var from := float(edges[pair])
+		var to := float(edges[pair + 1])
+		if to - from <= 0.001: continue
+		out.append({
+			"id": "hob_cross", "colour": STEEL,
+			"centre": Vector3(BENCH_X, hob_y, (from + to) * 0.5),
+			"size": Vector3(WELL, HOB_RISE, to - from)})
+	# The element lying in the bottom of each well, on the worktop.
+	for at_z: float in WELL_Z:
+		out.append({
+			"id": "hob_element", "colour": STEEL_DARK,
+			"centre": Vector3(BENCH_X, top_face + ELEMENT.y * 0.5, at_z),
+			"size": ELEMENT})
+	return out
+
+
+## The two wells as empty volumes. Nothing the bench emits may be inside one, or the hob has
+## become a plate with squares drawn on it.
+static func well_volumes() -> Array:
+	var top_face := BENCH_TOP_Y + BENCH_TOP.y * 0.5
+	var out: Array = []
+	for at_z: float in WELL_Z:
+		# From just above the element to just above the hob frame.
+		out.append(AABB(
+			Vector3(BENCH_X - WELL * 0.5 + 0.001, top_face + ELEMENT.y + 0.001, at_z - WELL * 0.5 + 0.001),
+			Vector3(WELL - 0.002, HOB_RISE, WELL - 0.002)))
 	return out
 
 

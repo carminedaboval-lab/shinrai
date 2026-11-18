@@ -159,6 +159,47 @@ func _run() -> void:
 		if absf(centre.x - loot.x) < 0.5 and absf(centre.z - loot.z) < 0.5: fouled = true
 	_check(not fouled, "nothing was put on the right-room loot marker at (5.525, 4.50)")
 
+	# ---- the cooking bench ----
+	var bench: Array = Fitout.bench_boxes()
+	var bench_low := Vector3(INF, INF, INF)
+	var bench_high := Vector3(-INF, -INF, -INF)
+	for piece: Dictionary in bench:
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		var at: Vector3 = piece.centre
+		bench_low = Vector3(minf(bench_low.x, at.x - half.x), minf(bench_low.y, at.y - half.y), minf(bench_low.z, at.z - half.z))
+		bench_high = Vector3(maxf(bench_high.x, at.x + half.x), maxf(bench_high.y, at.y + half.y), maxf(bench_high.z, at.z + half.z))
+	print("RAMEN_INFO the bench is %d pieces spanning plot %.3f..%.3f x %.3f..%.3f x %.3f..%.3f" % [
+		bench.size(), bench_low.x, bench_high.x, bench_low.y, bench_high.y, bench_low.z, bench_high.z])
+	# Codex's brief: footprint X 5.96..6.56, Z 4.20..5.60, body standing on the 0.15 floor.
+	_check(absf(bench_low.x - 5.96) < 0.002 and absf(bench_high.x - 6.56) < 0.002,
+		"its footprint is where the brief puts it in X: %.3f..%.3f against 5.96..6.56" % [bench_low.x, bench_high.x])
+	_check(absf(bench_low.z - 4.20) < 0.002 and absf(bench_high.z - 5.60) < 0.002,
+		"and in Z: %.3f..%.3f against 4.20..5.60" % [bench_low.z, bench_high.z])
+	_check(absf(bench_low.y - 0.15) < 0.002, "it stands on the floor rather than floating: %.3f" % bench_low.y)
+	_check(bench_high.y < 2.55, "and it is under the ceiling: %.3f against 2.55" % bench_high.y)
+
+	# **The wells are holes.** This is the whole difference between a hob and a picture of one,
+	# and it is the same failure the vent's bore check guards: a later edit filling a well with a
+	# plate would look plausible and would stop being a cooking position.
+	var in_well := 0
+	var blocked: Array = []
+	for well: AABB in Fitout.well_volumes():
+		for piece: Dictionary in bench:
+			var half: Vector3 = (piece.size as Vector3) * 0.5
+			var at: Vector3 = piece.centre
+			if _overlaps(at - half, at + half, well.position, well.position + well.size):
+				in_well += 1
+				blocked.append(str(piece.id))
+	_check(in_well == 0, "both burner wells are open holes, not squares drawn on a plate: %s" % (
+		"clear" if in_well == 0 else ", ".join(PackedStringArray(blocked))))
+
+	# The loot marker sits in the working aisle. The bench must not reach it.
+	var loot_gap: float = bench_low.x - 5.525
+	print("RAMEN_INFO the loot marker at (5.525, 4.50) is %.3f m clear of the bench front" % loot_gap)
+	_check(loot_gap > 0.2, "the bench leaves the loot marker reachable: %.3f m" % loot_gap)
+	# And the bench must not have wandered into the vent, which is on the far wall.
+	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
+
 	# ---- what the two representations actually EMIT round the vent ----
 	#
 	# Codex's review named this limit exactly: everything above is source and data evidence, and
