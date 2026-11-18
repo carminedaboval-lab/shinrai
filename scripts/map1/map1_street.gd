@@ -42,6 +42,7 @@ const Rules := preload("res://scripts/map1/map1_house_rules.gd")
 ## Read, never written — HouseKit is Codex's lease. Only for the floor heights, so the datum a
 ## drop lands against is the kit's own rather than a number copied out of a review.
 const Kit := preload("res://scripts/interior_kit/house_kit.gd")
+const Surfaces := preload("res://scripts/map1/map1_surfaces.gd")
 const ASPHALT_LIFT := 0.012   # above the painted ground, below the gutter's road edge
 const LINE_WIDE := 0.10
 const LINE_GAP := 0.02        # asphalt showing between the white line and the gutter
@@ -136,6 +137,18 @@ var cast_corner_tones := false
 var retain_footway_color := false
 ## And the material that reads it. Null leaves the kerb on its present vertex-colour material.
 var kerb_surface_material: Material = null
+## Whether the pole's steel and porcelain go onto surfaces of their own, so they answer light as
+## metal and as glaze instead of as concrete. This street's colours already said `GALVANISED` and
+## `PORCELAIN`; only the response to light was missing, and without it the city's reflection
+## probes have nothing smooth enough to show. The concrete pole body, the rusted grate and the
+## insulated cable are deliberately NOT included — rust and paint and PVC are not metals, and a
+## concrete pole is not one either.
+var reflective_surfaces := true
+## Counted, not assumed: triangles that ended up on each extra surface.
+var metal_triangles := 0
+var glazed_triangles := 0
+var _metal: SurfaceTool = null
+var _glazed: SurfaceTool = null
 var forecourt_material: Material
 var _tops := {}      # "Footway" / "Forecourt": its SurfaceTool
 var grate_at := -1.0                # metres along the street to the grate unit's start, or -1
@@ -459,6 +472,16 @@ func build(entrances: Array = [], with: Array = ["asphalt", "grate", "pole"]) ->
 	var look := SurfaceTool.new()
 	look.begin(Mesh.PRIMITIVE_TRIANGLES)
 	look.set_smooth_group(-1)      # every face flat: these are cast concrete edges
+	# Steel and glazed porcelain collect on their own tools, to be committed as further surfaces of
+	# the same mesh. Left null when the flag is off, and every emit site then falls back to `look`,
+	# which is the only way to be sure the off path is the mesh this street has always built.
+	if reflective_surfaces:
+		_metal = SurfaceTool.new()
+		_metal.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_metal.set_smooth_group(-1)
+		_glazed = SurfaceTool.new()
+		_glazed.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_glazed.set_smooth_group(-1)
 	var stand := SurfaceTool.new()
 	stand.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# The grate and the pole go on the longest stretch.
@@ -513,18 +536,42 @@ func build(entrances: Array = [], with: Array = ["asphalt", "grate", "pole"]) ->
 	_wires(look)
 	_service_drops(look)
 	look.generate_normals()
-	var mesh := look.commit()
+	var mesh := ArrayMesh.new()
+	look.commit(mesh)
 	triangles = mesh.get_faces().size() / 3
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true      # the colours above are as seen, not linear light
 	material.roughness = 0.92
+	# Surface 0 keeps exactly the material this street has always had: a given kerb material, or
+	# the vertex-colour one. `material_override` is gone from here on purpose — it overrides every
+	# surface of a mesh, so it would flatten the metal straight back out. The material now sits on
+	# the surface it describes.
+	mesh.surface_set_material(0, kerb_surface_material if kerb_surface_material != null else material)
+	# Only `_pole` feeds the steel and glaze tools, so an edge with no poles has nothing on them,
+	# and an empty SurfaceTool is not committed.
+	if not poles.is_empty():
+		if _metal != null:
+			_metal.generate_normals()
+			var before_metal := triangles
+			_metal.commit(mesh)
+			triangles = mesh.get_faces().size() / 3
+			metal_triangles = triangles - before_metal
+			if metal_triangles > 0:
+				mesh.surface_set_material(mesh.get_surface_count() - 1, Surfaces.of("galvanised"))
+		if _glazed != null:
+			_glazed.generate_normals()
+			var before_glaze := triangles
+			_glazed.commit(mesh)
+			triangles = mesh.get_faces().size() / 3
+			glazed_triangles = triangles - before_glaze
+			if glazed_triangles > 0:
+				mesh.surface_set_material(mesh.get_surface_count() - 1, Surfaces.of("glazed"))
+	_metal = null
+	_glazed = null
 	var instance := MeshInstance3D.new()
 	instance.name = "Edge"
 	instance.mesh = mesh
-	# The kerb's own surface material where a street has been given one; otherwise exactly the
-	# vertex-colour material it has always had.
-	instance.material_override = kerb_surface_material if kerb_surface_material != null else material
 	add_child(instance)
 	for which: String in _tops:
 		var top_tool: SurfaceTool = _tops[which]
@@ -1516,30 +1563,38 @@ func _pole(tool: SurfaceTool, pole_at: float) -> void:
 	var across := (at(pole_at, 1.0) - at(pole_at, 0.0)).normalized()
 	tool.set_smooth_group(1)
 	tool.set_color(POLE_CONCRETE)
+	# The pole itself is pre-stressed concrete, which is what a Japanese distribution pole is made
+	# of, so it stays on the matte surface with the kerbs. Only the ironmongery bolted to it is
+	# metal. Making the whole pole shiny would be the easy mistake and the wrong one.
 	_tube(tool, foot, POLE_FOOT_RADIUS, foot + Vector3.UP * POLE_HIGH, POLE_TOP_RADIUS, 18, true)
+	# Steel goes to the metal surface and porcelain to the glazed one. With the flag off both are
+	# `tool`, and the call order below then reproduces the original sequence exactly.
+	var steel: SurfaceTool = _metal if _metal != null else tool
+	var glaze: SurfaceTool = _glazed if _glazed != null else tool
 	# The riser: a steel pipe up the pole's down-street side, for the cable that goes
 	# underground to a house.
-	tool.set_color(GALVANISED)
+	steel.set_smooth_group(1)
+	steel.set_color(GALVANISED)
 	var pipe_foot := foot + along * (POLE_FOOT_RADIUS + 0.03)
 	var lean := (POLE_FOOT_RADIUS - POLE_TOP_RADIUS) / POLE_HIGH
 	var pipe_top := pipe_foot + Vector3.UP * 3.2 - along * lean * 3.2
-	_tube(tool, pipe_foot, 0.027, pipe_top, 0.027, 10, true)
+	_tube(steel, pipe_foot, 0.027, pipe_top, 0.027, 10, true)
 	# Two bands round the pole, each with a clamp round the pipe.
 	for high: float in [0.9, 2.4]:
 		var radius := POLE_FOOT_RADIUS - lean * high + 0.004
-		_tube(tool, foot + Vector3.UP * high, radius, foot + Vector3.UP * (high + 0.03), radius - lean * 0.03, 18, false)
+		_tube(steel, foot + Vector3.UP * high, radius, foot + Vector3.UP * (high + 0.03), radius - lean * 0.03, 18, false)
 		var clamp_foot := pipe_foot + Vector3.UP * high - along * lean * high
-		_tube(tool, clamp_foot, 0.031, clamp_foot + Vector3.UP * 0.03, 0.031, 10, false)
-	tool.set_smooth_group(-1)
+		_tube(steel, clamp_foot, 0.031, clamp_foot + Vector3.UP * 0.03, 0.031, 10, false)
+	steel.set_smooth_group(-1)
 	# The cross-arm, across the street's direction, and its three insulators.
 	var arm := foot + Vector3.UP * (POLE_HIGH - ARM_BELOW_TOP) + along * (POLE_TOP_RADIUS + 0.05)
-	_box(tool, arm, along * 0.0375, Vector3.UP * 0.0375, across * side * 0.9)
-	tool.set_smooth_group(2)
-	tool.set_color(PORCELAIN)
+	_box(steel, arm, along * 0.0375, Vector3.UP * 0.0375, across * side * 0.9)
+	glaze.set_smooth_group(2)
+	glaze.set_color(PORCELAIN)
 	for offset: float in ARM_SEATS:
 		var seat := arm + across * offset + Vector3.UP * 0.0375
-		_tube(tool, seat, 0.045, seat + Vector3.UP * 0.13, 0.03, 10, true)
-	tool.set_smooth_group(-1)
+		_tube(glaze, seat, 0.045, seat + Vector3.UP * 0.13, 0.03, 10, true)
+	glaze.set_smooth_group(-1)
 
 
 ## Where a wire is tied on, at one pole: the top of each insulator on its cross-arm.
@@ -1600,7 +1655,10 @@ func _wires(tool: SurfaceTool) -> void:
 ## that looked newer than the line it comes off would be its own tell.
 func _service_drops(tool: SurfaceTool) -> void:
 	if poles.is_empty(): return
-	if _map == null or not (_map.data is Dictionary): return
+	# `"data" in _map` first: reading a property a node has not got throws before the type test
+	# can reject it, and every probe that lays a street on a flat-ground stub was printing that
+	# error on each of 190 sides. The guard was right; it just could not be reached.
+	if _map == null or not ("data" in _map) or not (_map.data is Dictionary): return
 	var boxes: Array = _drop_candidates()
 	if boxes.is_empty(): return
 	tool.set_smooth_group(3)

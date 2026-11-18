@@ -93,6 +93,11 @@ var tree_trunks: StaticBody3D
 ## Trunks are solid. Set false to walk through the map's trees again, which is what the whole
 ## map did until 2026-11-16 — see `_tree_colliders` for the measurement and the reasoning.
 var tree_trunk_colliders := true
+## Whether the streets put their steel and glazed porcelain on surfaces of their own, so they
+## answer light as metal and as glaze rather than as concrete. On: the city had `GALVANISED` and
+## `PORCELAIN` in its colours and no metalness anywhere, which is why the reflection probes below
+## had nothing smooth to show. `--matte` in the capture turns it off for a before picture.
+var reflective_surfaces := true
 ## Reflection probes over the built streets, so window glass has the street in it rather than
 ## flat sky. Set false to compare. See `_reflection_probes`.
 var reflection_probes := true
@@ -434,6 +439,7 @@ func _lay_street_edges() -> void:
 		for side: float in [STREET_TRIAL_SIDE, -STREET_TRIAL_SIDE]:
 			var street := Street.new()
 			street.name = "StreetEdge%s" % ("" if side == STREET_TRIAL_SIDE else "Other")
+			street.reflective_surfaces = reflective_surfaces
 			if edge.name == KobanLane.EDGE.name:
 				street.name = "KobanSouth" if side == STREET_TRIAL_SIDE else "KobanNorth"
 			elif edge.name == "shop row":
@@ -577,6 +583,7 @@ func _turning_circle(edge: Dictionary, first: Node3D, second: Node3D) -> void:
 		to_angle = keep + TAU
 	var ring := Street.new()
 	ring.name = "TurningCircleEdge"
+	ring.reflective_surfaces = reflective_surfaces
 	# The round carrier is built by its own path and so never saw the kerb assignment the other
 	# 95 families get — one plain kerb in a city of precast ones, which is the mismatch the
 	# widening existed to remove. It takes the same three properties, set here before the arc is

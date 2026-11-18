@@ -43,6 +43,9 @@ func _run() -> void:
 	map = Blockout.new()
 	map.name = "Map1Blockout"
 	map.with_player = false
+	# (--matte: the streets' steel and porcelain left on the one matte material, for a before
+	# picture of exactly the same camera. Pictures get _matte.)
+	if "--matte" in OS.get_cmdline_user_args(): map.reflective_surfaces = false
 	root.add_child(map)
 	world = map.world
 	for label: Label3D in map.labels: label.visible = false
@@ -375,7 +378,9 @@ func _shot(view: String, eye: Vector3, target: Vector3, fov: float, indoors: boo
 		waited += 1
 	for i: int in 150: await process_frame
 	var image := root.get_texture().get_image()
-	var path := ProjectSettings.globalize_path("res://%s/look_%s.jpg" % [OUT, view])
+	# A before picture must not overwrite the after one, or the comparison is a picture of itself.
+	var suffix := "_matte" if "--matte" in OS.get_cmdline_user_args() else ""
+	var path := ProjectSettings.globalize_path("res://%s/look_%s%s.jpg" % [OUT, view, suffix])
 	image.save_jpg(path, 0.9)
 	print("MAP1_WORLD_CAPTURE %s  outsides=%d full=%d black_frames=%d" % [path, world.count(World.Level.LOOK), world.count(World.Level.FULL), waited])
 

@@ -94,7 +94,13 @@ func _arrays(street: Node3D) -> Dictionary:
 		"points": points,
 		"colours": arrays[Mesh.ARRAY_COLOR] as PackedColorArray,
 		"index": index,
-		"override": instance.material_override,
+		# The material the renderer actually resolves for the kerb's own surface. This read used
+		# to be `instance.material_override`, which was the mechanism rather than the intent: an
+		# override covers EVERY surface of a mesh, so once the street put its galvanised steel and
+		# glazed porcelain on surfaces of their own, an override would have flattened them back
+		# out. The kerb material now sits on surface 0 and this asks the engine for it, which is
+		# a stronger question than whether a field was assigned.
+		"override": instance.get_active_material(0),
 	}
 
 
@@ -173,7 +179,7 @@ func _run() -> void:
 	var surface := StandardMaterial3D.new()
 	var dressed := _street(ground, true, surface)
 	var c := _arrays(dressed)
-	_check(not c.is_empty() and c.override == surface, "a kerb surface material given to the street is the built mesh's override")
+	_check(not c.is_empty() and c.override == surface, "a kerb surface material given to the street reaches the built mesh's kerb surface")
 	_check(a.override != null and a.override is StandardMaterial3D and (a.override as StandardMaterial3D).vertex_color_use_as_albedo, "with no surface material the street keeps its own vertex-colour material")
 
 	# 4. The corner tones: off by default, and when on, scoped to the curves. A street built
