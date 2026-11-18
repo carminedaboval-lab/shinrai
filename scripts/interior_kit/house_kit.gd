@@ -295,6 +295,40 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		window.outside_drop = bottom + FRAME_BAR
 		home.windows[str(entry.name)] = window
 
+	# **Service openings: a plain hole through a wall, for something to pass through.**
+	#
+	# A kitchen extract, a flue, a duct. Not a window: a window descriptor would bring glazing, a
+	# frame, an interactable and breakable glass, none of which belongs in a hole a duct goes
+	# through. This appends the rectangle to the wall's own `openings` list, and the wall emission
+	# below already sends every opening through `Geometry.cut()` and the remaining pieces through
+	# `_block()` — which adds the shell geometry AND, via `_solid()`, the matching FULL collider,
+	# while doing nothing for LOOK's null body. So the hole is cut once, in the one place both
+	# `build()` and `build_look()` pass through, and needs no CSG and no separate collision pass.
+	# That is why this sits here rather than in a fitout: a feature added on the FULL side alone
+	# would not satisfy SAME_PICTURE, and one added twice could drift.
+	#
+	# **`bottom_y` and `top_y` are ABSOLUTE above the plot origin, and deliberately not a window's
+	# `sill`/`head`.** Windows add `levels[floor] - sunk`, so passing a service opening's real
+	# heights through that path would cut it a floor-height too high — 2.35/2.59 instead of
+	# 2.20/2.44 on a raised ground floor. `floor` here picks the wall and nothing else.
+	#
+	# Absent key, no geometry, no change: a spec that does not ask for one builds exactly as
+	# before. (Insertion point and semantics from Codex's 185 implementation brief, 2026-11-18.)
+	for entry: Dictionary in spec.get("service_openings", []):
+		var cut_wall: Dictionary = _find_wall(walls, str(entry.get("wall", "")), int(entry.get("floor", 0)))
+		if cut_wall.is_empty(): continue
+		var cut_width := float(entry.get("width", 0.0))
+		var cut_bottom := float(entry.get("bottom_y", 0.0))
+		var cut_top := float(entry.get("top_y", 0.0))
+		# Malformed data is refused out loud rather than clamped into some other hole. A service
+		# opening that silently became a different size would be worse than one that never built.
+		if cut_width <= 0.0 or cut_top <= cut_bottom:
+			push_warning("interior kit: service opening '%s' has no size (%.3f wide, %.3f..%.3f)" % [
+				str(entry.get("name", "?")), cut_width, cut_bottom, cut_top])
+			continue
+		var cut_at := _along(cut_wall, float(entry.get("at", 0.0)))
+		(cut_wall.openings as Array).append(Rect2(cut_at - cut_width * 0.5, cut_bottom, cut_width, cut_top - cut_bottom))
+
 	# Doors: a lining round the hole, and the leaf.
 	for job: Array in door_jobs:
 		var entry: Dictionary = job[0]
