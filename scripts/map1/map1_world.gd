@@ -45,6 +45,7 @@ extends Node3D
 
 const HouseRules := preload("res://scripts/map1/map1_house_rules.gd")
 const HouseKit := preload("res://scripts/interior_kit/house_kit.gd")
+const RamenFitout := preload("res://scripts/map1/map1_ramen_fitout.gd")
 const Station := preload("res://scripts/robots/station.gd")
 
 enum Level { BOX, LOOK, FULL }
@@ -289,8 +290,20 @@ func road_at(x: float, z: float) -> bool:
 
 
 ## The plan for one building (worked out once, then kept).
+##
+## **This is where a one-building fitout is applied, and deliberately not at the build calls.**
+## `_prepare()` builds LOOK from `plan.spec` and `_to_full()` builds FULL from the same
+## `plan.spec`; decorating the plan once, here, where it is worked out and kept, means both
+## representations are built from the identical dictionary by construction. Decorating at the two
+## build sites instead would keep them equal only for as long as nobody edited one of them, and
+## LOOK/FULL promotion is SAME_PICTURE: a difference there is a house visibly changing shape as a
+## player walks up to it.
 func site(index: int) -> Dictionary:
-	if not sites.has(index): sites[index] = HouseRules.plan(self, index)
+	if not sites.has(index):
+		var plan: Dictionary = HouseRules.plan(self, index)
+		if map != null and bool(map.get(RamenFitout.GROUP_FLAG)):
+			plan = RamenFitout.decorate(self, index, plan)
+		sites[index] = plan
 	return sites[index]
 
 

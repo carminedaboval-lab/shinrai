@@ -128,6 +128,10 @@ var plaza_planting_report: Dictionary = {}
 ## it — and because the owner asked for "places with little shrines" by name.
 var street_shrines := true
 var street_shrine_report: Dictionary = {}
+## The rear extract vent on ramen shop 185. **Off**, unlike the shrines: it is new geometry on an
+## existing building that the owner has not seen, and the agreement with Codex is that nothing is
+## enabled before its staged effect has been shown and reviewed. Turning it on is one line.
+var ramen_fitout := false
 ## How far apart probes sit along a street, and how big each box is.
 ##
 ## **Godot's reflection atlas holds 32 probes.** At 40 m spacing this made 45 and the renderer

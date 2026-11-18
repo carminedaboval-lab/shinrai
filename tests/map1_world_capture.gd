@@ -46,6 +46,9 @@ func _run() -> void:
 	# (--matte: the streets' steel and porcelain left on the one matte material, for a before
 	# picture of exactly the same camera. Pictures get _matte.)
 	if "--matte" in OS.get_cmdline_user_args(): map.reflective_surfaces = false
+	# (--ramen-vent: the 185 rear extract on, for the staged picture its review needs. Off in the
+	# city, so an ordinary capture shows the shop as it ships.)
+	if "--ramen-vent" in OS.get_cmdline_user_args(): map.ramen_fitout = true
 	root.add_child(map)
 	world = map.world
 	for label: Label3D in map.labels: label.visible = false
