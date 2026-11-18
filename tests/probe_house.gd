@@ -794,9 +794,19 @@ func _settle(player: CharacterBody3D, seconds: float) -> void:
 
 # ---- what is drawn -----------------------------------------------------------------------
 
+## Every surface, not just the first. This summed surface 0 alone, so a shell that ever carried
+## geometry on a second surface would report a triangle total missing all of it — and the door
+## assertion that uses this compares the leaf count and the shell's existence, so it would not
+## have noticed the shortfall. (Codex's surface-0 audit, 2026-11-18.)
 func _triangles(node: Node) -> int:
 	var mesh: Mesh = (node as MeshInstance3D).mesh if node is MeshInstance3D else null
-	return mesh.surface_get_array_index_len(0) / 3 if mesh != null and mesh.get_surface_count() > 0 else 0
+	if mesh == null: return 0
+	var total := 0
+	for s: int in mesh.get_surface_count():
+		var indexed: int = mesh.surface_get_array_index_len(s)
+		# An unindexed surface counts its vertices instead, or it would read as empty.
+		total += (indexed if indexed > 0 else mesh.surface_get_array_len(s)) / 3
+	return total
 
 
 ## The same house with its meshes built (the other scenarios run without them): the broken

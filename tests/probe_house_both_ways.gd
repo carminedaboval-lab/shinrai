@@ -39,9 +39,15 @@ func _bucket(node: Node, frame: Transform3D, grain: float, into: Dictionary) -> 
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
 		var instance := node as MeshInstance3D
 		var pane: Material = preload("res://scripts/interior_kit/window.gd").pane_material()
-		if instance.mesh.surface_get_material(0) != pane and instance.material_override != pane:
-			var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
-			var arrays: Array = instance.mesh.surface_get_arrays(0)
+		var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
+		# Per surface. Classifying the whole mesh from material 0 made every further surface
+		# vanish from the comparison, so LOOK and FULL could differ by a whole surface's worth of
+		# geometry and this would still have reported them identical. (Codex's surface-0 audit,
+		# 2026-11-18.) A disagreement should be loud; silence from a check is the worst outcome.
+		for s: int in instance.mesh.get_surface_count():
+			if instance.get_active_material(s) == pane: continue
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty(): continue
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var indices: Variant = arrays[Mesh.ARRAY_INDEX]
 			var total: int = (indices as PackedInt32Array).size() if indices != null else points.size()

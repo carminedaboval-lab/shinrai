@@ -886,13 +886,24 @@ func _rooftop() -> void:
 # ---- the outside is the same picture -----------------------------------------------------
 
 ## Every triangle a node draws, in the space of `frame`: [centre, normal, colour, area].
+##
+## **Every surface, not surface 0.** A house has always been one surface, and this read only the
+## first one — so the day anything is committed as a second surface, SAME_PICTURE would have gone
+## green while the geometry actually differed. That is the check failing silently instead of the
+## houses failing loudly, which is strictly worse than a crash: the thing that tells you the
+## houses are broken is the broken thing. Found by Codex's surface-zero audit, 2026-11-18, before
+## any split was built rather than after.
 func _triangles_of(node: Node, frame: Transform3D, glass: bool, into: Array) -> void:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null and (node as Node3D).is_visible_in_tree():
 		var instance := node as MeshInstance3D
-		var is_glass: bool = instance.mesh.surface_get_material(0) == preload("res://scripts/interior_kit/window.gd").pane_material() or instance.material_override == preload("res://scripts/interior_kit/window.gd").pane_material()
-		if is_glass == glass:
-			var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
-			var arrays: Array = instance.mesh.surface_get_arrays(0)
+		var pane: Material = preload("res://scripts/interior_kit/window.gd").pane_material()
+		var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
+		for s: int in instance.mesh.get_surface_count():
+			# `get_active_material` resolves a whole-node override first and then the surface's
+			# own material, so this asks what is really drawn rather than what was assigned where.
+			if ((instance.get_active_material(s) == pane) as bool) != glass: continue
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty(): continue
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var colours: Variant = arrays[Mesh.ARRAY_COLOR]
 			var indices: Variant = arrays[Mesh.ARRAY_INDEX]
@@ -915,9 +926,15 @@ func _corners_of(node: Node, frame: Transform3D, into: Array = [], known: Dictio
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null and (node as Node3D).is_visible_in_tree():
 		var instance := node as MeshInstance3D
 		var pane: Material = preload("res://scripts/interior_kit/window.gd").pane_material()
-		if instance.mesh.surface_get_material(0) == pane or instance.material_override == pane:
-			var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
-			for point: Vector3 in (instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+		var to_frame: Transform3D = frame.affine_inverse() * instance.global_transform
+		# Per surface, for the same reason as `_triangles_of`: panes live on their own one-surface
+		# builder today, but a mesh that ever carries glass as a second surface would be skipped
+		# entirely here, and missing corners read as a matching window rather than a missing one.
+		for s: int in instance.mesh.get_surface_count():
+			if instance.get_active_material(s) != pane: continue
+			var arrays: Array = instance.mesh.surface_get_arrays(s)
+			if arrays.is_empty(): continue
+			for point: Vector3 in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array):
 				var at: Vector3 = to_frame * point
 				var key := Vector3i((at / 0.0005).round())
 				if known.has(key): continue
@@ -1016,8 +1033,16 @@ func _same_picture() -> void:
 		for child: Node in look.get_children():
 			if child is MeshInstance3D:
 				meshes += 1
-				var arrays: Array = (child as MeshInstance3D).mesh.surface_get_arrays(0)
-				bytes += (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() * 28 + (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() * 4
+				# Summed over every surface. Reading arrays 0 alone would understate the bytes a
+				# house really holds the moment one carried a second surface, and a cost figure
+				# that is quietly too small is worse than none. (Codex's surface-0 audit.)
+				var child_mesh: Mesh = (child as MeshInstance3D).mesh
+				for cost_s: int in child_mesh.get_surface_count():
+					var arrays: Array = child_mesh.surface_get_arrays(cost_s)
+					if arrays.is_empty(): continue
+					var verts: Variant = arrays[Mesh.ARRAY_VERTEX]
+					var idx: Variant = arrays[Mesh.ARRAY_INDEX]
+					bytes += ((verts as PackedVector3Array).size() * 28 if verts != null else 0) + ((idx as PackedInt32Array).size() * 4 if idx != null else 0)
 		look.free()
 	var full_usec := 0
 	var full_nodes := 0
@@ -1196,8 +1221,15 @@ func _japanese() -> void:
 		for label: String in house.doors:
 			if bool(house.doors[label].slides): m.slides += 1
 		# The roof, from the mesh: where its highest corners are, and how far they spread.
-		var arrays: Array = (house.get_node("ShellMesh") as MeshInstance3D).mesh.surface_get_arrays(0)
-		var points3: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		# Gathered from EVERY surface of the shell. Reading surface 0 alone would infer a roof
+		# shape from whatever geometry happened to remain there if roof triangles ever moved off
+		# it — a confident wrong answer rather than a failure. (Codex's surface-0 audit.)
+		var shell_mesh: Mesh = (house.get_node("ShellMesh") as MeshInstance3D).mesh
+		var points3 := PackedVector3Array()
+		for shell_s: int in shell_mesh.get_surface_count():
+			var shell_arrays: Array = shell_mesh.surface_get_arrays(shell_s)
+			if shell_arrays.is_empty(): continue
+			points3.append_array(shell_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
 		var top := -INF
 		for point: Vector3 in points3: top = maxf(top, point.y)
 		var low_corner := Vector3(INF, 0, INF)
@@ -1716,6 +1748,13 @@ func _businesses() -> void:
 	var different := 0
 	var glass_different := 0
 	var two_meshes := 0
+	## Mesh NODES and the surfaces on them, counted apart from each other and from `two_meshes`,
+	## which counts HOUSES. One surface per mesh node is what makes a LOOK shop two draw calls; if
+	## that stops being true this is the number that says so, instead of the mesh count silently
+	## going wrong. (The first version of this compared surfaces against the house count and read
+	## 24 against 12, which is what a units mistake looks like when the check is doing its job.)
+	var look_meshes := 0
+	var look_surfaces := 0
 	var added := 0
 	var most_added := 0
 	var most_what := ""
@@ -1740,9 +1779,17 @@ func _businesses() -> void:
 			different += 1
 			_info("%s, box %d: %d triangles without a twin (%d by the first-found pairing), of %d and %d" % [what, int(plan.index), lonely, _unmatched(solid_a, solid_b, false), solid_a.size(), solid_b.size()])
 		if glass_a.size() != glass_b.size() or _unmatched(glass_a, glass_b, false) > 0: glass_different += 1
+		# **Mesh NODES, counted separately from surfaces.** This used to count a child as a mesh
+		# only when `get_surface_count() == 1`, which quietly made "one surface" and "one mesh"
+		# the same claim: a house that legitimately grew a second surface would have been counted
+		# as no mesh at all and failed this for entirely the wrong reason. The invariant a LOOK
+		# house really has is two mesh nodes — its shell and its panes. (Codex's surface-0 audit.)
 		var meshes := 0
 		for child: Node in look_house.get_children():
-			if child is MeshInstance3D and (child as MeshInstance3D).mesh.get_surface_count() == 1: meshes += 1
+			if child is MeshInstance3D and (child as MeshInstance3D).mesh != null:
+				meshes += 1
+				look_meshes += 1
+				look_surfaces += (child as MeshInstance3D).mesh.get_surface_count()
 		if look_house.get_child_count() == 2 and meshes == 2: two_meshes += 1
 		var plain_look: Node3D = HouseKit.build_look(_plan_as(int(plan.index), "").spec)
 		var more := int(look_house.get_meta("triangles")) - int(plain_look.get_meta("triangles"))
@@ -1755,7 +1802,10 @@ func _businesses() -> void:
 		full_house.free()
 		look_house.free()
 	_check(built == Dress.TRADES.size() and different == 0 and glass_different == 0, "one shop of each of the %d trades built both ways: every triangle of the full house's outside (the sign's letters, the lanterns, the noren, the lattice too) has its twin in the outside-only house, in the same place to 1.5 mm, the same colour and size (%d differ in what is solid, %d in glass)" % [built, different, glass_different])
-	_check(two_meshes == built, "and each outside-only shop is still two meshes of one surface each, so two draw calls as the header says (one for everything solid, the words on the signs in it; one for the glass): %d of %d. A trade's front adds %d triangles on average to a house of %d (the most: %d, the %s); no draw call, no material, no texture" % [two_meshes, built, added / maxi(built, 1), total_triangles / maxi(built, 1), most_added, most_what])
+	_check(two_meshes == built, "and each outside-only shop is still two meshes, so two draw calls as the header says (one for everything solid, the words on the signs in it; one for the glass): %d of %d. A trade's front adds %d triangles on average to a house of %d (the most: %d, the %s); no draw call, no material, no texture" % [two_meshes, built, added / maxi(built, 1), total_triangles / maxi(built, 1), most_added, most_what])
+	# Said as its own measure rather than folded into the mesh count, so a house that grows a
+	# surface shows up here as a number that moved instead of a mesh that vanished.
+	_check(look_surfaces == look_meshes, "and those meshes are still one surface each, which is what makes them one draw call each: %d surfaces across %d meshes" % [look_surfaces, look_meshes])
 
 ## Every built kerb stands on the line the map drew for it, and on the side its own paving is on.
 ##
