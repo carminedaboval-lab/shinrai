@@ -292,7 +292,15 @@ func _run() -> void:
 	# **Codex's mandatory contract: 21 timber members, 924 triangles, 9 darkwood and 12 wood.**
 	# My first version had 20 — it omitted the cutting board after being told twice not to, and
 	# that one member is the difference between matching the original fixture and not.
-	_check(appended.size() == 21, "all TWENTY-ONE timber members reached the appended channel, cutting board included: %d" % appended.size())
+	# The channel now carries the dish rack's crockery as well, so "21" is counted among the timber
+	# rather than over the whole channel. Timber comes from `Joinery`, whose materials are
+	# ShaderMaterials; the ceramic is an ordinary StandardMaterial3D, so the two are separable
+	# without naming either.
+	var timber_records := 0
+	for entry: Array in appended:
+		if entry.size() >= 3 and entry[2] is ShaderMaterial: timber_records += 1
+	_check(timber_records == 21, "all TWENTY-ONE timber members reached the appended channel, cutting board included: %d" % timber_records)
+	_check(appended.size() == 31, "and the rack's ten pieces of crockery ride it too: %d records in all" % appended.size())
 	var board := 0
 	for member: Array in Fitout.sink_timber_extra():
 		if str(member[0]) == "CuttingBoard": board += 1
@@ -302,11 +310,44 @@ func _run() -> void:
 	# the recipe itself, and the check caught my arithmetic rather than the geometry.)
 	_check(Fitout.sink_metal().size() == 10,
 		"and the wash run's steel is all ten boxes, not the five a partial quotation suggested: %d" % Fitout.sink_metal().size())
-	_check(materials.size() == 2, "and they carry exactly two distinct materials: %d" % materials.size())
+	var timber_materials := 0
+	for material: Variant in materials:
+		if material is ShaderMaterial: timber_materials += 1
+	_check(timber_materials == 2 and materials.size() == 3,
+		"two timber materials and the one ceramic, kept apart: %d of %d" % [timber_materials, materials.size()])
 	# **The whole point of not using boxes.** If these arrive without UVs the grain is gone and a
 	# box would have been just as good.
 	_check(with_uv == appended.size(),
 		"every appended member carries its grain UVs, which a spec box could not: %d of %d" % [with_uv, appended.size()])
+
+	# ---- the dish rack, against Codex's independently derived bounds ----
+	#
+	# **The comparison that has earned its place twice.** My arithmetic agreeing with my arithmetic
+	# is how a vent once landed 5.79 m from where it belonged with every check passing. Codex sited
+	# this rack from the same original recipe by its own route and published the envelope; if the
+	# two derivations disagree anywhere, one of us has made an error worth finding.
+	var rack_low := Vector3(INF, INF, INF)
+	var rack_high := Vector3(-INF, -INF, -INF)
+	for piece: Dictionary in (Fitout.rack_shelves() + Fitout.rack_metal()):
+		var half: Vector3 = (piece.size as Vector3) * 0.5
+		rack_low = rack_low.min((piece.centre as Vector3) - half)
+		rack_high = rack_high.max((piece.centre as Vector3) + half)
+	# The crockery's own meshes, so the envelope includes what stands on the shelves.
+	for entry: Array in spec.get("appended", []):
+		if entry.size() < 3 or entry[2] is ShaderMaterial: continue
+		var box: AABB = (entry[1] as Transform3D) * (entry[0] as Mesh).get_aabb()
+		rack_low = rack_low.min(box.position)
+		rack_high = rack_high.max(box.end)
+	print("RAMEN_INFO the rack spans plot %.3f..%.3f x %.3f..%.3f x %.3f..%.3f" % [
+		rack_low.x, rack_high.x, rack_low.y, rack_high.y, rack_low.z, rack_high.z])
+	_check(rack_low.distance_to(Vector3(6.29, 1.45, 6.45)) < 0.002 and rack_high.distance_to(Vector3(6.58, 2.055, 8.05)) < 0.002,
+		"it lands exactly where Codex sited it, crockery included")
+	# Backed onto the right wall's inner face at 6.58, which carries no openings; the back window
+	# at Z 8.925 is clear of the rack's far end.
+	_check(absf(rack_high.x - 6.58) < 0.002, "its back is flush with the wall's inner face: %.3f" % rack_high.x)
+	_check(rack_high.z < 8.925, "and it ends well before the back window: %.3f against 8.925" % rack_high.z)
+	# The tap is the thing most likely to be fouled: its envelope tops out at 1.372.
+	_check(rack_low.y > 1.372, "nothing on the rack reaches down into the tap's envelope: %.3f against 1.372" % rack_low.y)
 
 	# ---- the folded hood ----
 	# The INTACT hood, because the duct removes its rear end for the port — these checks are about
@@ -582,8 +623,26 @@ func _run() -> void:
 		reported, emitted, int(look.get_meta("triangles")), int(bare_look.get_meta("triangles"))])
 	_check(reported == emitted,
 		"the cost report sees the appended timber: %d more reported against %d more emitted" % [reported, emitted])
-	_check(emitted == 924, "and that is Codex's independently measured 924: %d" % emitted)
-	_check(int(look.get_meta("appended_triangles")) == 924,
+	# **Codex's 924 stays pinned as its own number.** The rack added 1,920 triangles of crockery to
+	# the same channel, and letting the verified figure dissolve into a larger total would quietly
+	# discard an independently measured result. So the timber is counted separately and both are
+	# asserted: ten lathes at 192 each — sixteen segments by six profile rows by two — and the 924
+	# that Codex matched attribute by attribute.
+	var timber_triangles := 0
+	for entry: Array in spec.get("appended", []):
+		if entry.size() < 3 or not (entry[2] is ShaderMaterial): continue
+		var source: Mesh = entry[0]
+		if source == null: continue
+		for s: int in source.get_surface_count():
+			var arrays: Array = source.surface_get_arrays(s)
+			if arrays.is_empty(): continue
+			var index: Variant = arrays[Mesh.ARRAY_INDEX]
+			var count: int = (index as PackedInt32Array).size() if index != null else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			timber_triangles += count / 3
+	print("RAMEN_INFO of that, %d triangles are timber and %d are the rack's crockery" % [timber_triangles, emitted - timber_triangles])
+	_check(timber_triangles == 924, "the timber is still Codex's independently measured 924: %d" % timber_triangles)
+	_check(emitted - timber_triangles == 1920, "and the ten lathes are 192 each: %d" % (emitted - timber_triangles))
+	_check(int(look.get_meta("appended_triangles")) == emitted,
 		"the house names the channel rather than folding it into the shell's figure: %d" % int(look.get_meta("appended_triangles")))
 	bare_look.free()
 

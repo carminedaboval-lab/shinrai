@@ -34,10 +34,37 @@ extends RefCounted
 ## trivially, which is worth saying plainly rather than claiming as a parity result.
 
 const Joinery := preload("res://scripts/midori_shop_joinery.gd")
+## The original shop this fitout's rack comes from. Its `_plate` and `_cup` build the crockery, so
+## the profiles live there and nowhere else.
+const Yakitori := preload("res://scripts/midori_yakitori_layout.gd")
 
 ## `Joinery.material()` caches on a host's `materials` dictionary and is typed to `Node3D`, so a
 ## plain RefCounted will not do. One is made for the single house this fitout decorates and freed
 ## straight after; the ShaderMaterials it returns are resources and outlive it.
+## `detail_ceramic` exactly as the original registers it: albedo and roughness, no texture, so
+## these two values are the whole material and not an approximation of one.
+static func _ceramic() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.resource_name = "SouthStreet_" + CERAMIC
+	material.albedo_color = CERAMIC_TINT
+	material.roughness = CERAMIC_ROUGH
+	return material
+
+
+## One dish or one cup, built by the original producer on a throwaway host, and the mesh taken off
+## it. Calling `Yakitori._plate` rather than copying its profile is the point: the shape stays in
+## one place, so the rack cannot drift from the shop it came from.
+static func _crockery_mesh(host: Node3D, plate: bool) -> Mesh:
+	var made: int = host.get_child_count()
+	if plate: Yakitori._plate(host, host, Vector3.ZERO)
+	else: Yakitori._cup(host, host, Vector3.ZERO)
+	if host.get_child_count() <= made:
+		push_warning("ramen fitout: the original crockery producer emitted nothing")
+		return null
+	var node := host.get_child(made) as MeshInstance3D
+	return node.mesh if node != null else null
+
+
 class JoineryHost extends Node3D:
 	var materials := {}
 
@@ -300,6 +327,60 @@ static func sink_metal() -> Array:
 	return out
 
 
+## **The dish rack over the wash run.** A wash station with nowhere to put what you wash is a gap
+## you notice without being able to say why, so this is the original Yakitori `PrepWallDishRack`
+## from `midori_yakitori_layout.gd:73-81` recomposed once onto 185's right wall.
+##
+## One pure translation, no yaw and no scale, which Codex derived and this reproduces: the original
+## recipe's `(x,y,z)` reaches plot `(x,y,z) + (4.05,.04,3.95)`. The `.04` is the floor difference,
+## 185's .15 against the original's .11. The original `build` then shifts its rack parent X by
+## −.24; that belongs to the old shop and is **not** applied here — it is provenance, not an offset.
+##
+## The right wall's inner face is at X 6.58 and carries no openings at all, so the shelves back onto
+## solid wall. The back window is at Z 8.925, clear of the rack's 6.45..8.05.
+const RACK_AT := Vector3(4.05, 0.04, 3.95)
+## `detail_wood`'s own albedo. Its walnut texture is lost to the shared house material, as every
+## other tint in this file is while the citywide split stays parked.
+const RACK_WOOD := Color("#96714c")
+const CERAMIC := "detail_ceramic"
+## `detail_ceramic` as `midori_south_street_details.gd::_materials` registers it: no texture, so
+## these two values are the whole material rather than a stand-in for one.
+const CERAMIC_TINT := Color("#dfd5b9")
+const CERAMIC_ROUGH := 0.38
+
+
+## The two shelves. Boxes in the original and boxes here, so they ride the blocks channel.
+static func rack_shelves() -> Array:
+	var out: Array = []
+	for y: float in [1.56, 1.95]:
+		out.append({"centre": RACK_AT + Vector3(2.385, y, 3.30), "size": Vector3(.29, .025, 1.60)})
+	return out
+
+
+## The brackets: a wall plate and a support under each end of each shelf. Eight small members,
+## none of them solid, on the same principle as the cabinet's five pulls.
+static func rack_metal() -> Array:
+	var out: Array = []
+	for y: float in [1.56, 1.95]:
+		for z: float in [2.60, 4.0]:
+			out.append({"centre": RACK_AT + Vector3(2.52, y - .07, z), "size": Vector3(.02, .16, .035)})
+			out.append({"centre": RACK_AT + Vector3(2.39, y - .025, z), "size": Vector3(.27, .025, .025)})
+	return out
+
+
+## Where the crockery sits: five dishes stacked 12 mm apart on the lower shelf, five cups spaced
+## 160 mm on the upper. The SHAPES are not here — they are the original lathes, fetched from the
+## original producer, for the same reason the cabinet timber is: a 16-segment profile with shared
+## smooth tangents is not something the blocks channel can approximate, and copying the profile
+## into this file would be correct exactly until somebody edited one of the two copies.
+static func rack_crockery() -> Array:
+	var out: Array = []
+	for i: int in 5:
+		out.append(["plate", RACK_AT + Vector3(2.36, 1.573 + float(i) * .012, 2.75)])
+		out.append(["cup", RACK_AT + Vector3(2.36, 1.963, 3.13 + float(i) * .16)])
+	return out
+
+
 ## The cutting board: the one timber member outside the cabinet, and the one Codex told me twice
 ## not to omit before I omitted it. Host frame, so its seed uses the host position the original
 ## producer passed, not a cabinet-local one.
@@ -428,6 +509,12 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, bool(piece.solid), PI * 0.5])
 	for piece: Dictionary in sink_metal():
 		blocks.append([piece.centre, piece.size, FIXTURE_METAL, true, 0.0])
+	# The rack's shelves are solid; a shelf at 1.5875 is below standing height and walking through
+	# one is the same defect the fingerpost had. Its eight small brackets are not, like the pulls.
+	for piece: Dictionary in rack_shelves():
+		blocks.append([piece.centre, piece.size, RACK_WOOD, true, 0.0])
+	for piece: Dictionary in rack_metal():
+		blocks.append([piece.centre, piece.size, FIXTURE_METAL, false, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
@@ -464,8 +551,24 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		var source: Mesh = Joinery.member_source(board_size, (label + str(at)).hash())
 		if source == null: continue
 		appended.append([source, Transform3D(Basis.IDENTITY, SINK_HOST + at), Joinery.material(host, str(member[3]))])
+
+	# **The crockery, built by the original producer rather than described again here.** One host
+	# carrying the one ceramic material, and the original `_plate` and `_cup` called once each for
+	# their mesh — five dishes and five cups share two meshes, since `append_from` copies the
+	# geometry per record anyway. No collision: a sake cup is a prop, not something you lean on.
+	var china := JoineryHost.new()
+	china.materials[CERAMIC] = _ceramic()
+	var plate_mesh: Mesh = _crockery_mesh(china, true)
+	var cup_mesh: Mesh = _crockery_mesh(china, false)
+	var ceramic: Material = china.materials[CERAMIC]
+	for item: Array in rack_crockery():
+		var source: Mesh = plate_mesh if str(item[0]) == "plate" else cup_mesh
+		if source == null: continue
+		appended.append([source, Transform3D(Basis.IDENTITY, item[1] as Vector3), ceramic])
+
 	spec["appended"] = appended
 	host.free()
+	china.free()
 
 	var out: Dictionary = plan.duplicate()
 	out["spec"] = spec
