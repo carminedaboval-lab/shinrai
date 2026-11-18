@@ -212,6 +212,45 @@ func _run() -> void:
 	# And the bench must not have wandered into the vent, which is on the far wall.
 	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
 
+	# ---- the stockpots ----
+	var pots: Array = Fitout.pot_drums()
+	var spec_drums: Array = spec.get("drums", [])
+	_check(pots.size() == 6, "two pots as body, lip and broth: %d drums" % pots.size())
+	var drums_found := 0
+	for pot: Array in pots:
+		for entry: Array in spec_drums:
+			if entry.size() < 5: continue
+			if (entry[0] as Vector3).distance_to(pot[0] as Vector3) > 0.001: continue
+			if absf(float(entry[1]) - float(pot[1])) > 0.001: continue
+			drums_found += 1
+			break
+	_check(drums_found == pots.size(), "and all of them reached the spec's drums: %d of %d" % [drums_found, pots.size()])
+
+	# The hob frame's upper face: a pot stands on it, because at 0.22 lip radius and more it is
+	# far wider than a 0.22 well and bridges the ring rather than dropping into it.
+	var stand: float = Fitout.BENCH_TOP_Y + Fitout.BENCH_TOP.y * 0.5 + Fitout.HOB_RISE
+	var lowest := INF
+	var highest := -INF
+	var widest := 0.0
+	for pot: Array in pots:
+		var at: Vector3 = pot[0]
+		var h := float(pot[2])
+		lowest = minf(lowest, at.y - h * 0.5)
+		highest = maxf(highest, at.y + h * 0.5)
+		widest = maxf(widest, float(pot[1]))
+	print("RAMEN_INFO the pots stand on %.3f and reach %.3f; widest radius %.4f against a %.2f well" % [
+		lowest, highest, widest, Fitout.WELL])
+	_check(absf(lowest - stand) < 0.001, "they stand on the hob frame rather than floating or sinking: %.3f against %.3f" % [lowest, stand])
+	_check(widest * 2.0 > Fitout.WELL,
+		"and each really is too wide to drop into its well, which is why it sits on the frame: %.4f across against %.2f" % [widest * 2.0, Fitout.WELL])
+	_check(highest < 2.55, "their rims are under the ceiling: %.3f against 2.55" % highest)
+	# The broth must be inside the pot, below the rim — a disc sitting on top of the lip would
+	# read as a lid and the original's recipe puts it under.
+	var broth_high := -INF
+	for pot: Array in pots:
+		if (pot[4] as Color).is_equal_approx(Fitout.BROTH): broth_high = maxf(broth_high, float((pot[0] as Vector3).y))
+	_check(broth_high < highest, "the broth sits below the rim, not on it: %.3f against %.3f" % [broth_high, highest])
+
 	# ---- what the two representations actually EMIT round the vent ----
 	#
 	# Codex's review named this limit exactly: everything above is source and data evidence, and

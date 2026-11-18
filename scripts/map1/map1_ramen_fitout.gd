@@ -70,6 +70,33 @@ const ELEMENT := Vector3(0.18, 0.006, 0.18)
 const STEEL := Color("#a9adb0")
 const STEEL_DARK := Color("#8b8f92")
 
+## **The stockpots, from the original ramen shop's own recipe rather than invented.**
+##
+## `midori_near_city_ramen.gd` builds its pots as lathes from `pots := [.34, .3, ...]` with
+## `r := pots[i] * .62` and `tall := .34 + .1 * (i % 2)` — which is where .2108 and .186 come
+## from, and why the two differ in height. Its profile carries a lip a little proud of the body,
+## and a disc of broth just under the rim. All three are kept: a stockpot with no broth in it is
+## a saucepan, and the brown disc is most of what says this kitchen is working.
+##
+## Built as drums rather than a lathe because the spec's `drums` channel is what reaches both
+## LOOK and FULL. That is an approximation of the original's turned profile and is said to be
+## one; what it preserves is the round section, the radii, the heights and the tint.
+##
+## They sit ON the hob frame, not down in the wells: at 0.2228 and 0.198 lip radius they are far
+## wider than a 0.22 well, so a pot bridges its ring exactly as a large pot does on a real range.
+## That is also why Codex's interface arithmetic puts their tops at 1.445 and 1.545.
+const POTS: Array = [
+	{"z": 4.55, "radius": 0.2108, "tall": 0.34},
+	{"z": 5.20, "radius": 0.186, "tall": 0.44},
+]
+## The original's lip stands this far proud of the body, and the broth sits this far below the rim.
+const POT_LIP := 0.012
+const POT_LIP_TALL := 0.02
+const POT_BROTH_INSET := 0.02
+const POT_BROTH_BELOW := 0.01
+const POT_SIDES := 20
+const BROTH := Color("#a87a3e")
+
 ## Where the extract leaves: high on the back wall, right of the rear window and below the ceiling.
 const OPENING := {
 	"name": "ramen_extract_rear",
@@ -165,6 +192,12 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
 	spec["blocks"] = blocks
 
+	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
+	# representations exactly as it does the boxes. Copied before appending for the same reason.
+	var drums: Array = (spec.get("drums", []) as Array).duplicate()
+	drums.append_array(pot_drums())
+	spec["drums"] = drums
+
 	var out: Dictionary = plan.duplicate()
 	out["spec"] = spec
 	return out
@@ -213,6 +246,21 @@ static func bench_boxes() -> Array:
 			"id": "hob_element", "colour": STEEL_DARK,
 			"centre": Vector3(BENCH_X, top_face + ELEMENT.y * 0.5, at_z),
 			"size": ELEMENT})
+	return out
+
+
+## The pots, as `[centre, radius, height, sides, colour]` records for the spec's `drums` channel.
+## Each is a body, the lip standing proud of it, and the broth under the rim.
+static func pot_drums() -> Array:
+	var stand := BENCH_TOP_Y + BENCH_TOP.y * 0.5 + HOB_RISE      # the hob frame's upper face
+	var out: Array = []
+	for pot: Dictionary in POTS:
+		var radius := float(pot.radius)
+		var tall := float(pot.tall)
+		var at_z := float(pot.z)
+		out.append([Vector3(BENCH_X, stand + tall * 0.5, at_z), radius, tall, POT_SIDES, STEEL])
+		out.append([Vector3(BENCH_X, stand + tall + POT_LIP_TALL * 0.5, at_z), radius + POT_LIP, POT_LIP_TALL, POT_SIDES, STEEL])
+		out.append([Vector3(BENCH_X, stand + tall - POT_BROTH_BELOW, at_z), radius - POT_BROTH_INSET, 0.004, POT_SIDES, BROTH])
 	return out
 
 
