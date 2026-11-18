@@ -31,12 +31,32 @@ const SOIL_HALF := Vector2(1.4, 0.9)
 ## Design reserve round the trunk. Codex is right that this is a reserve and not a measured
 ## collider: the widest trunk in a pit is 0.295 m radius, and this leaves room to stand.
 const TRUNK_RESERVE := 0.35
-## A clump of six fans occupies about this radius once they lean outward.
-const CLUMP_RADIUS := 0.28
+## Codex's conservative horizontal envelope for a clump, from the raw leaf bounds at the maximum
+## proposed tilt and size — not a guess at how wide a clump "looks".
+const CLUMP_RADIUS := 0.40644
 const FANS_PER_CLUMP := 6
-## How far a fan's root sits from its clump's middle, and how far it leans out.
-const FAN_OFFSET := 0.055
-const FAN_LEAN_DEG := 14.0
+## **The authored assembly, read off the original producer rather than invented.** The leaf
+## transform is anisotropic and the rhizome origin is part of it: centring a fan on its own AABB
+## or normalising it to a 1 m plant would throw both away. Lean and size variation are the
+## original's ranges, and the fan scale is its own `Vector3(1.35, 1.18, 1.35) * size * variation`.
+const FAN_SIZE := 1.10
+const FAN_SCALE := Vector3(1.35, 1.18, 1.35)
+const FAN_LEAN_RAD := Vector2(0.30, 0.50)
+const FAN_VARIATION := Vector2(0.80, 1.00)
+## Beside clump A, at the original's yaw-relative shoot offset.
+const SHOOT_OFFSET := 0.045
+## The original embeds a root this far under the soil surface; the pit's soil top is the plaza's
+## own ground + LIFT, so the root sits at ground + 0.004.
+const ROOT_UNDER_SOIL := 0.008
+const SOIL_LIFT := 0.012
+## Clump root offsets from the tree centre, with a fixed yaw each. Irregular on purpose: three
+## plants round a trunk do not sit on a symmetry. Codex measured these against the soil edge
+## (minimum margin 0.0636 m) and the trunk reserve (clearance 0.0651 m).
+const CLUMPS: Array = [
+	{"at": Vector2(-0.85, -0.35), "yaw": 0.0, "shoot": true},
+	{"at": Vector2(0.85, -0.35), "yaw": 2.1, "shoot": false},
+	{"at": Vector2(0.70, 0.43), "yaw": 4.2, "shoot": false},
+]
 
 
 ## Plants the prototype pit. Returns a report; never throws.
@@ -76,51 +96,54 @@ static func install(map: Node3D, parent: Node3D) -> Dictionary:
 	# Three clump positions in the pit's own frame: one at each end of the long axis, one on the
 	# wider of the two remaining sides. Each is checked against the soil edge and the trunk
 	# reserve rather than trusted, and a position that does not fit is skipped and recorded.
-	var wanted: Array[Vector2] = [Vector2(-0.92, 0.0), Vector2(0.92, 0.0), Vector2(0.0, 0.58)]
+	# A private sequence, so planting cannot disturb any other RNG stream in the map — the lesson
+	# from a colour change that silently re-rolled every tree's pose.
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("plaza_iris/%s" % str(PIT_TREE))
+	rng.seed = hash("plaza_iris/%.1f,%.1f" % [PIT_TREE.x, PIT_TREE.y])
 	var leaf: Mesh = parts["LeafFan"]
 	var stem: Mesh = parts["FlowerStem"]
-	var flowering := 0
-	for at: Vector2 in wanted:
-		var from_trunk: float = at.length() - CLUMP_RADIUS
+	for spec: Dictionary in CLUMPS:
+		var at: Vector2 = spec.at
+		var from_trunk: float = at.length() - CLUMP_RADIUS - TRUNK_RESERVE
 		var inside_x: float = SOIL_HALF.x - absf(at.x) - CLUMP_RADIUS
 		var inside_z: float = SOIL_HALF.y - absf(at.y) - CLUMP_RADIUS
 		if from_trunk < 0.0 or inside_x < 0.0 or inside_z < 0.0:
 			(report.skipped as Array).append({"at": at, "trunk_gap": from_trunk, "edge_x": inside_x, "edge_z": inside_z})
 			continue
-		var world: Vector3 = map.on_ground(PIT_TREE.x + at.x, PIT_TREE.y + at.y, 0.0)
+		var ground: Vector3 = map.on_ground(PIT_TREE.x + at.x, PIT_TREE.y + at.y, 0.0)
 		var clump := Node3D.new()
 		clump.name = "Clump%d" % int(report.clumps)
-		clump.position = world
+		# Soil top is the plaza's ground plus its lift; the original embeds the root just under it.
+		clump.position = Vector3(ground.x, ground.y + SOIL_LIFT - ROOT_UNDER_SOIL, ground.z)
+		clump.rotation.y = float(spec.yaw)
 		group.add_child(clump)
 		for i: int in FANS_PER_CLUMP:
-			var turn: float = TAU * float(i) / float(FANS_PER_CLUMP) + rng.randf_range(-0.12, 0.12)
+			var turn: float = TAU * float(i) / float(FANS_PER_CLUMP)
 			var out := Vector3(cos(turn), 0.0, sin(turn))
 			var fan := MeshInstance3D.new()
 			fan.name = "LeafFan%d" % i
 			fan.mesh = leaf
-			# Leaning outward, as the original clumps do, with the small size variation its own
-			# record describes. No material override: the scanned textures stay as imported.
-			var lean := Basis(out.cross(Vector3.UP).normalized(), deg_to_rad(-FAN_LEAN_DEG))
-			var scale: float = rng.randf_range(0.88, 1.08)
-			fan.transform = Transform3D(lean * Basis(Vector3.UP, turn) * Basis.from_scale(Vector3.ONE * scale), out * FAN_OFFSET)
+			var lean: float = rng.randf_range(FAN_LEAN_RAD.x, FAN_LEAN_RAD.y)
+			var variation: float = rng.randf_range(FAN_VARIATION.x, FAN_VARIATION.y)
+			# Yaw out, then lean away from the middle, then the authored anisotropic leaf scale.
+			# No material override anywhere: the scanned textures stay exactly as imported.
+			var basis := Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, lean) * Basis.from_scale(FAN_SCALE * FAN_SIZE * variation)
+			fan.transform = Transform3D(basis, Vector3.ZERO)
 			clump.add_child(fan)
 			report.fans += 1
+		if bool(spec.shoot):
+			var shoot := MeshInstance3D.new()
+			shoot.name = "FlowerStem"
+			shoot.mesh = stem
+			shoot.position = Vector3(SHOOT_OFFSET, 0.0, 0.0)
+			clump.add_child(shoot)
+			report.shoots += 1
 		report.clumps += 1
 
-	# One flowering shoot in all, on the first clump that took. The source records about 58% of
-	# clumps flowering; this is a chosen composition for a first look, not that average, and it
-	# is reported as the count it is.
-	if report.clumps > 0:
-		var shoot := MeshInstance3D.new()
-		shoot.name = "FlowerStem"
-		shoot.mesh = stem
-		shoot.position = Vector3(0.03, 0.0, -0.02)
-		(group.get_child(0) as Node3D).add_child(shoot)
-		flowering = 1
-	report.shoots = flowering
-	report.triangles = int(report.fans) * 616 + flowering * 6353
+	# Reported as counted, not as the source's 58% average — and that average would give TWO
+	# shoots on three clumps, not one, so the prototype is deliberately sparser than the original
+	# roll rather than a sample of it. (Codex's correction.)
+	report.triangles = int(report.fans) * 616 + int(report.shoots) * 6353
 	report.ok = report.clumps > 0
 	if not report.ok: report.refused = "no_room"
 	return report
