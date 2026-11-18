@@ -33,6 +33,14 @@ extends RefCounted
 ## finish, painted steel, is in the colour and not yet in the light. LOOK and FULL therefore match
 ## trivially, which is worth saying plainly rather than claiming as a parity result.
 
+const Joinery := preload("res://scripts/midori_shop_joinery.gd")
+
+## `Joinery.material()` caches on a host's `materials` dictionary and is typed to `Node3D`, so a
+## plain RefCounted will not do. One is made for the single house this fitout decorates and freed
+## straight after; the ShaderMaterials it returns are resources and outlive it.
+class JoineryHost extends Node3D:
+	var materials := {}
+
 const GROUP_FLAG := "ramen_fitout"
 ## The one building this applies to. The generic kit knows nothing about it; the site lives here.
 const BOX := 185
@@ -182,6 +190,104 @@ const DUCT_PORT: Array = [
 ## The hood end this replaces, identified by where it stands rather than by an index.
 const DUCT_REPLACES_END_Z := 5.91
 
+## **The wash and prep run: the original Yakitori cabinet, repaired, with its basin and tap.**
+##
+## The cabinet is twenty bevelled timber members and seven plain ones. The timber goes through
+## the `appended` channel with its real `Joinery` geometry and materials — not through spec boxes,
+## which would match every dimension in Codex's table and throw away the bevels, the grain UVs and
+## the timber shader. In a 1.75 m cabinet a metre from the player, that is the difference between
+## reuse and a convincing-looking lie about reuse.
+##
+## **The repair.** The original carries an `InteriorCabinetUnderTopBearer` slab straight across the
+## bowl opening, so dropping a basin into the unmodified cabinet puts a plank through it. Codex
+## established that and repaired it: the bearer comes out and four narrower supports go in, keeping
+## the original 44 mm depth while leaving the bowl clear. This file carries the four and **not** the
+## bearer, and the probe asserts the bearer's absence rather than trusting this paragraph.
+##
+## **Seeds are the original expressions, not tidied decimals.** Each member's grain comes from
+## `(label + str(cabinet_local_position)).hash()`, so a position written as a rounded literal
+## instead of the arithmetic that produced it would change the hash in its last bits and reseed the
+## grain. The door positions are therefore still written `cx + .2535`.
+const SINK_PLOT := Vector3(6.31, 0.04, 7.25)      # cabinet-local origin in plot space, yaw +PI/2
+const SINK_HOST := Vector3(4.030, 0.040, 3.875)   # the candidate's own host frame into plot space
+const DARKWOOD := "detail_darkwood"
+const PALEWOOD := "detail_wood"
+const CREAM := Color("#e6e0cf")
+const PULL_METAL := Color("#b9bdc0")
+const BASIN_METAL := Color("#aeb3b6")
+
+## The member this fitout must NOT carry: the original bearer, verified before removal.
+const REMOVED_BEARER := {"at": Vector3(0, .978, 0), "size": Vector3(1.714, .044, .404)}
+
+
+## The cabinet's timber members, cabinet-local, as [label, centre, size, material key].
+static func cabinet_timber() -> Array:
+	var out: Array = []
+	out.append(["InteriorCabinetRecessedToeKick", Vector3(0, .145, .035), Vector3(1.65, .070, .370), DARKWOOD])
+	for s: float in [-1.0, 1.0]:
+		out.append(["InteriorCabinet18mmEnd", Vector3(s * .866, .590, 0), Vector3(.018, .820, .440), DARKWOOD])
+	out.append(["InteriorCabinet18mmFloor", Vector3(0, .189, 0), Vector3(1.714, .018, .422), DARKWOOD])
+	out.append(["InteriorCabinetThinRearPanel", Vector3(0, .590, .214), Vector3(1.714, .820, .012), DARKWOOD])
+	# The four repairs that replace the bearer.
+	out.append(["RepairedUnderTopFrontRail", Vector3(0, .978, -.211), Vector3(1.714, .044, .018), DARKWOOD])
+	out.append(["RepairedUnderTopRearRail", Vector3(0, .978, .211), Vector3(1.714, .044, .018), DARKWOOD])
+	out.append(["RepairedUnderTopPrepBridge", Vector3(.4595, .978, 0), Vector3(.795, .044, .404), DARKWOOD])
+	out.append(["RepairedUnderTopEndBridge", Vector3(-.8145, .978, 0), Vector3(.085, .044, .404), DARKWOOD])
+	for cx: float in [-.57, 0.0]:
+		for d: float in [-.2535, .2535]:
+			out.append(["InteriorCabinetDoorStile", Vector3(cx + d, .5725, -.211), Vector3(.060, .785, .018), PALEWOOD])
+		for yy: float in [.210, .935]:
+			out.append(["InteriorCabinetDoorRail", Vector3(cx, yy, -.211), Vector3(.447, .060, .018), PALEWOOD])
+	for yy: float in [.315833333333, .5775, .839166666667]:
+		out.append(["InteriorThreeDrawerFront", Vector3(.57, yy, -.210), Vector3(.567, .258666666667, .020), PALEWOOD])
+	return out
+
+
+## The seven plain members: two cream door panels and five metal pulls and mounts. These are
+## ordinary boxes in the original too, so spec blocks reproduce their geometry exactly; only their
+## own StandardMaterial3D values are lost to the shared house material, as everywhere else in this
+## fitout while the citywide material split stays parked.
+static func cabinet_plain() -> Array:
+	var out: Array = []
+	for cx: float in [-.57, 0.0]:
+		out.append({"centre": Vector3(cx, .5725, -.201), "size": Vector3(.447, .665, .008), "colour": CREAM})
+		out.append({"centre": Vector3(cx + .1596, .6325, -.224), "size": Vector3(.012, .100, .020), "colour": PULL_METAL})
+	for yy: float in [.315833333333, .5775, .839166666667]:
+		out.append({"centre": Vector3(.57, yy, -.230), "size": Vector3(.120, .012, .020), "colour": PULL_METAL})
+	return out
+
+
+## Cabinet-local to plot, applied once: yaw +PI/2 about the sink origin. `(x,y,z)` reaches
+## `(6.31+z, .04+y, 7.25-x)`, which Codex derived from the source and this file reproduces.
+static func cabinet_frame() -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, PI * 0.5), SINK_PLOT)
+
+
+## The basin's five steel boxes, from the repaired candidate's own host frame.
+static func sink_basin() -> Array:
+	var out: Array = []
+	out.append({"centre": SINK_HOST + Vector3(2.28, .855, 3.73), "size": Vector3(.38, .018, .82)})
+	for x: float in [2.09, 2.47]:
+		out.append({"centre": SINK_HOST + Vector3(x, .94, 3.73), "size": Vector3(.018, .17, .82)})
+	for z: float in [3.32, 4.14]:
+		out.append({"centre": SINK_HOST + Vector3(2.28, .94, z), "size": Vector3(.38, .17, .018)})
+	return out
+
+
+## The tap: an upright and a spout. The spout lies along -X, which is why the drums channel
+## needed a basis — a drum runs along its frame's Y and nothing else could express it.
+static func sink_tap() -> Array:
+	var foot: Vector3 = SINK_HOST + Vector3(2.46, 1.045, 3.80)
+	var bend: Vector3 = SINK_HOST + Vector3(2.46, 1.32, 3.80)
+	var nose: Vector3 = SINK_HOST + Vector3(2.20, 1.32, 3.80)
+	var upright := (bend.y - foot.y)
+	var reach := (bend - nose).length()
+	return [
+		[Vector3(foot.x, foot.y + upright * 0.5, foot.z), .012, upright, 12, BASIN_METAL, true, true, -1.0, Basis.IDENTITY],
+		[(bend + nose) * 0.5, .012, reach, 12, BASIN_METAL, true, true, -1.0, Basis(Vector3.FORWARD, PI * 0.5)],
+	]
+
+
 ## Where the extract leaves: high on the back wall, right of the rear window and below the ceiling.
 const OPENING := {
 	"name": "ramen_extract_rear",
@@ -279,13 +385,42 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		blocks.append([piece.centre, piece.size, piece.colour, true, 0.0])
 	for piece: Dictionary in duct_boxes():
 		blocks.append([piece.centre, piece.size, STEEL, true, 0.0])
+	# The cabinet's plain members ride the blocks path, carried into plot space by the same
+	# cabinet frame so they stay with the timber they belong to.
+	var cabinet := cabinet_frame()
+	for piece: Dictionary in cabinet_plain():
+		# Position through the cabinet frame, size left alone, and the cabinet's own yaw handed to
+		# the blocks channel — which already carries one. Swapping the X and Z extents by hand
+		# instead would reach the same box and lose the reason it is turned.
+		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, false, PI * 0.5])
+	for piece: Dictionary in sink_basin():
+		blocks.append([piece.centre, piece.size, BASIN_METAL, false, 0.0])
 	spec["blocks"] = blocks
 
 	# The pots go on the spec's own `drums` channel, which `HouseKit` renders into both
 	# representations exactly as it does the boxes. Copied before appending for the same reason.
 	var drums: Array = (spec.get("drums", []) as Array).duplicate()
 	drums.append_array(pot_drums())
+	drums.append_array(sink_tap())
 	spec["drums"] = drums
+
+	# **The cabinet's timber, with its real geometry and materials.** One host for the two
+	# material keys, freed as soon as they are in hand: the ShaderMaterials are resources and do
+	# not need it afterwards. Each member's grain seed is the original label and the original
+	# CABINET-LOCAL position, never the plot position, or every member in the city would reseed
+	# the moment the fitout moved.
+	var host := JoineryHost.new()
+	var frame := cabinet_frame()
+	var appended: Array = (spec.get("appended", []) as Array).duplicate()
+	for member: Array in cabinet_timber():
+		var label := str(member[0])
+		var at: Vector3 = member[1]
+		var member_size: Vector3 = member[2]
+		var source: Mesh = Joinery.member_source(member_size, (label + str(at)).hash())
+		if source == null: continue
+		appended.append([source, frame * Transform3D(Basis.IDENTITY, at), Joinery.material(host, str(member[3]))])
+	spec["appended"] = appended
+	host.free()
 
 	var out: Dictionary = plan.duplicate()
 	out["spec"] = spec

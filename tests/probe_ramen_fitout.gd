@@ -248,6 +248,54 @@ func _run() -> void:
 	# And the bench must not have wandered into the vent, which is on the far wall.
 	_check(bench_high.z < EXPECT_MIN.z, "the bench is nowhere near the rear vent: %.2f against %.2f" % [bench_high.z, EXPECT_MIN.z])
 
+	# ---- the sink: cabinet, basin, tap ----
+	var timber: Array = Fitout.cabinet_timber()
+	var plain: Array = Fitout.cabinet_plain()
+	print("RAMEN_INFO the cabinet is %d timber members and %d plain ones" % [timber.size(), plain.size()])
+	_check(timber.size() == 20 and plain.size() == 7,
+		"twenty timber and seven plain, as the supply table says: %d and %d" % [timber.size(), plain.size()])
+	var dark := 0
+	var pale := 0
+	for member: Array in timber:
+		if str(member[3]) == Fitout.DARKWOOD: dark += 1
+		else: pale += 1
+	_check(dark == 9 and pale == 11,
+		"two material groups kept apart, nine darkwood and eleven wood: %d and %d" % [dark, pale])
+
+	# **The bearer must be gone.** The original carries a slab straight across the bowl opening,
+	# so an unrepaired cabinet puts a plank through the basin. Its absence is asserted here rather
+	# than trusted to a comment, by looking for anything of its size at its place.
+	var bearer_found := 0
+	for member: Array in timber:
+		if (member[1] as Vector3).distance_to(Fitout.REMOVED_BEARER.at as Vector3) < 0.001 \
+			and (member[2] as Vector3).distance_to(Fitout.REMOVED_BEARER.size as Vector3) < 0.001:
+			bearer_found += 1
+	_check(bearer_found == 0, "the under-top bearer that crossed the bowl is NOT carried: %d found" % bearer_found)
+	# And its four replacements are, or the top has nothing holding it.
+	var repairs := 0
+	for member: Array in timber:
+		if str(member[0]).begins_with("RepairedUnderTop"): repairs += 1
+	_check(repairs == 4, "its four narrower replacements are: %d" % repairs)
+
+	# The appended channel really carries the timber, with real sources and two materials.
+	var appended: Array = spec.get("appended", [])
+	var materials: Array = []
+	var with_uv := 0
+	for entry: Array in appended:
+		if entry.size() < 3: continue
+		if not materials.has(entry[2]): materials.append(entry[2])
+		var source: Mesh = entry[0]
+		if source != null and source.get_surface_count() > 0:
+			var arrays: Array = source.surface_get_arrays(0)
+			if not arrays.is_empty() and arrays[Mesh.ARRAY_TEX_UV] != null: with_uv += 1
+	print("RAMEN_INFO %d appended timber records across %d materials; %d carry UVs" % [appended.size(), materials.size(), with_uv])
+	_check(appended.size() == 20, "all twenty timber members reached the appended channel: %d" % appended.size())
+	_check(materials.size() == 2, "and they carry exactly two distinct materials: %d" % materials.size())
+	# **The whole point of not using boxes.** If these arrive without UVs the grain is gone and a
+	# box would have been just as good.
+	_check(with_uv == appended.size(),
+		"every appended member carries its grain UVs, which a spec box could not: %d of %d" % [with_uv, appended.size()])
+
 	# ---- the folded hood ----
 	# The INTACT hood, because the duct removes its rear end for the port — these checks are about
 	# the member set the Yakitori source supplies, not about what the duct then does to it.
