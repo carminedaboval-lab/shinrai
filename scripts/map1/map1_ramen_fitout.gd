@@ -445,15 +445,42 @@ static func pot_drums() -> Array:
 		var radius := float(pot.radius)
 		var tall := float(pot.tall)
 		var at_z := float(pot.z)
-		# **Open at the top.** A drum caps both ends by default, so the first version of these
-		# pots was a sealed cylinder with a steel lid and the broth underneath it, invisible —
-		# while the record check "broth below the rim" passed perfectly. The body keeps its
-		# bottom (a pot has one, even if it never shows) and loses its lid; the lip is a ring and
-		# has neither; the broth keeps both, because its top face IS the broth you see.
-		out.append([Vector3(BENCH_X, stand + tall * 0.5, at_z), radius, tall, POT_SIDES, POT_STEEL, false, true])
-		out.append([Vector3(BENCH_X, stand + tall + POT_LIP_TALL * 0.5, at_z), radius + POT_LIP, POT_LIP_TALL, POT_SIDES, POT_STEEL, false, false])
+		# **The original's profile, turned rather than stacked.** Its lathe runs
+		#   (r-.01, 0), (r, .02), (r, tall), (r+.012, tall+.01), (r-.02, tall+.02)
+		# so the foot tapers out, the body rises straight, and the rim rolls OUT and then back
+		# IN. Two earlier versions got this wrong in different ways: first a capped cylinder that
+		# sealed the broth under a lid, then an open cylinder whose wider lip floated above the
+		# body with a bare 12 mm gap where metal should be — which Codex's rays went straight
+		# through. A profile is a chain, and every segment has to start where the last one ended.
+		var steps: Array = [
+			[0.0, 0.02, radius - 0.01, radius],                                 # the foot, tapering out
+			[0.02, tall, radius, radius],                                       # the body
+			[tall, tall + 0.01, radius, radius + POT_LIP],                      # the rim rolling out
+			[tall + 0.01, tall + 0.02, radius + POT_LIP, radius - POT_BROTH_INSET],  # and back in
+		]
+		for i: int in steps.size():
+			var step: Array = steps[i]
+			var from_y := float(step[0])
+			var to_y := float(step[1])
+			# Only the foot is closed underneath: a pot has a bottom, even though it never shows.
+			out.append([Vector3(BENCH_X, stand + (from_y + to_y) * 0.5, at_z), float(step[2]), to_y - from_y,
+				POT_SIDES, POT_STEEL, false, i == 0, float(step[3])])
 		out.append([Vector3(BENCH_X, stand + tall - POT_BROTH_BELOW, at_z), radius - POT_BROTH_INSET, 0.004, POT_SIDES, BROTH, true, true])
 	return out
+
+
+## The pot profile as a chain of [bottom_y, top_y, bottom_radius, top_radius] in pot-local terms,
+## so a check can walk it and assert that each segment begins where the last one ended. A floating
+## ring reads as a lip from one angle and as a hole from every other.
+static func pot_profile(pot: Dictionary) -> Array:
+	var radius := float(pot.radius)
+	var tall := float(pot.tall)
+	return [
+		[0.0, 0.02, radius - 0.01, radius],
+		[0.02, tall, radius, radius],
+		[tall, tall + 0.01, radius, radius + POT_LIP],
+		[tall + 0.01, tall + 0.02, radius + POT_LIP, radius - POT_BROTH_INSET],
+	]
 
 
 ## The two wells as empty volumes. Nothing the bench emits may be inside one, or the hob has

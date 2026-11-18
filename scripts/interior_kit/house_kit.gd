@@ -517,7 +517,10 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		# under a steel lid that no record-level check can see.
 		kit.shell.drum(Transform3D(Basis.IDENTITY, entry[0]), float(entry[1]), float(entry[2]), int(entry[3]), entry[4],
 			bool(entry[5]) if entry.size() > 5 else true,
-			bool(entry[6]) if entry.size() > 6 else true)
+			bool(entry[6]) if entry.size() > 6 else true,
+			# Entry 7 is a different radius at the top: a turned profile's strip rather than a
+			# cylinder. Absent means a cylinder, as it always was.
+			float(entry[7]) if entry.size() > 7 else -1.0)
 	for entry: Array in spec.get("signs", []):
 		# A small sign may ask for a coarser cut of its curves (entry 6); a shop's sign does not.
 		var shape := sign_shape(str(entry[0]), float(entry[6]) if entry.size() > 6 else 2.5)

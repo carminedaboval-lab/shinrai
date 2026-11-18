@@ -194,15 +194,29 @@ func ring(frame: Transform3D, radius: float, band: float, width: float, sides: i
 ## anything else, is invisible from above while every record-level check still passes. (Found by
 ## Codex, 2026-11-18. I had read this function earlier the same night to learn where `frame` put
 ## the drum, got my answer on the second line, and never registered the two fans below it.)
-func drum(frame: Transform3D, radius: float, height: float, sides: int, color: Color, cap_top: bool = true, cap_bottom: bool = true) -> void:
+## `top_radius` below zero means a cylinder, which is what every existing caller gets. Give it a
+## different radius and this is a truncated cone — the strip between two circles.
+##
+## That strip is the thing a cylinder cannot express, and its absence is not subtle: a pot's
+## rolled rim goes OUT from the body radius and then back IN, so building the rim as a wider
+## cylinder leaves it floating above the body with a bare annular gap where metal should be. It
+## looks almost right from the side and is plainly wrong from anywhere else. (Codex's rays found
+## exactly that: four of them passed through the gap.) A kit that can turn a profile can build a
+## pot, a funnel, a shade, a bollard foot; one that only extrudes circles cannot.
+func drum(frame: Transform3D, radius: float, height: float, sides: int, color: Color, cap_top: bool = true, cap_bottom: bool = true, top_radius: float = -1.0) -> void:
+	var upper := radius if top_radius < 0.0 else top_radius
 	var up := Vector3(0.0, height * 0.5, 0.0)
 	for n: int in sides:
 		var a0 := TAU * float(n) / float(sides)
 		var a1 := TAU * float(n + 1) / float(sides)
-		var p0 := Vector3(cos(a0), 0.0, sin(a0)) * radius
-		var p1 := Vector3(cos(a1), 0.0, sin(a1)) * radius
-		quad(frame * (p0 - up), frame * (p1 - up), frame * (p1 + up), frame * (p0 + up), frame.basis * (p0 + p1), color)
-		if cap_top: triangle(frame * up, frame * (p0 + up), frame * (p1 + up), frame.basis.y, color)
+		var way0 := Vector3(cos(a0), 0.0, sin(a0))
+		var way1 := Vector3(cos(a1), 0.0, sin(a1))
+		var p0 := way0 * radius
+		var p1 := way1 * radius
+		var q0 := way0 * upper
+		var q1 := way1 * upper
+		quad(frame * (p0 - up), frame * (p1 - up), frame * (q1 + up), frame * (q0 + up), frame.basis * (way0 + way1), color)
+		if cap_top: triangle(frame * up, frame * (q0 + up), frame * (q1 + up), frame.basis.y, color)
 		if cap_bottom: triangle(frame * -up, frame * (p0 - up), frame * (p1 - up), -frame.basis.y, color)
 
 

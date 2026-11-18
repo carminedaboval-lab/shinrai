@@ -302,7 +302,30 @@ func _run() -> void:
 	# ---- the stockpots ----
 	var pots: Array = Fitout.pot_drums()
 	var spec_drums: Array = spec.get("drums", [])
-	_check(pots.size() == 6, "two pots as body, lip and broth: %d drums" % pots.size())
+	_check(pots.size() == 10, "two pots as a four-segment turned profile plus broth: %d drums" % pots.size())
+
+	# **The profile must be a chain.** Each segment has to begin exactly where the last one ended,
+	# in height AND radius. The previous version put a wider ring above the body with a bare
+	# 12 mm radial gap between them — it looked like a lip from the side and was a hole from
+	# everywhere else, and Codex's rays went through it. A gap of any size fails this.
+	for pot: Dictionary in Fitout.POTS:
+		var chain: Array = Fitout.pot_profile(pot)
+		var broken := 0
+		for i: int in chain.size() - 1:
+			var here: Array = chain[i]
+			var next: Array = chain[i + 1]
+			if absf(float(here[1]) - float(next[0])) > 0.0001: broken += 1      # height
+			if absf(float(here[3]) - float(next[2])) > 0.0001: broken += 1      # radius
+		_check(broken == 0, "the pot at z %.2f is a connected profile with no gap between segments: %d breaks" % [float(pot.z), broken])
+	# And the rim must really roll: out past the body, then back in. A profile that only widens
+	# is a funnel, not a pot.
+	for pot: Dictionary in Fitout.POTS:
+		var chain: Array = Fitout.pot_profile(pot)
+		var widest := 0.0
+		for seg: Array in chain: widest = maxf(widest, maxf(float(seg[2]), float(seg[3])))
+		var last: Array = chain[chain.size() - 1]
+		_check(widest > float(pot.radius) and float(last[3]) < float(pot.radius),
+			"its rim rolls out to %.4f and back in to %.4f, inside the body's %.4f" % [widest, float(last[3]), float(pot.radius)])
 	var drums_found := 0
 	for pot: Array in pots:
 		for entry: Array in spec_drums:
