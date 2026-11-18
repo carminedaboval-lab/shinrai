@@ -25,6 +25,7 @@ extends SceneTree
 const Blockout := preload("res://scripts/map1/map1_blockout.gd")
 const Fitout := preload("res://scripts/map1/map1_ramen_fitout.gd")
 const HouseKit := preload("res://scripts/interior_kit/house_kit.gd")
+const Joinery := preload("res://scripts/midori_shop_joinery.gd")
 
 ## What Codex's analytic pass predicts for the whole fitting, in plot coordinates.
 const EXPECT_MIN := Vector3(6.14, 2.20, 8.85)
@@ -360,6 +361,35 @@ func _run() -> void:
 	_check(rack_high.z < 8.925, "and it ends well before the back window: %.3f against 8.925" % rack_high.z)
 	# The tap is the thing most likely to be fouled: its envelope tops out at 1.372.
 	_check(rack_low.y > 1.372, "nothing on the rack reaches down into the tap's envelope: %.3f against 1.372" % rack_low.y)
+
+	# ---- the shelves' grain seed ----
+	#
+	# **The mistake this guards against has been warned about twice and made once.** A Joinery
+	# member's grain comes from `(label + str(position)).hash()`, and the position must be the
+	# ORIGINAL recipe's, never the plot position the member ends up at. Reseed by where it now
+	# stands and you get a different plank: same size, same material, different wood.
+	#
+	# The expected mesh is rebuilt here from the original recipe's own literals — label
+	# `WallRackShelf` at `(2.385, 1.56|1.95, 3.30)` — rather than from anything `rack_shelves()`
+	# returns, so changing production to seed by plot position fails this.
+	#
+	# **And the negative half, which is the point.** The seed moves UVs rather than vertices, so a
+	# check that only compared geometry would pass whatever seed was used and report a green tick
+	# for a test that cannot fail. The wrong seed is therefore built too, and must NOT match.
+	var seeded := 0
+	var wrong_matched := 0
+	for shelf_y: float in [1.56, 1.95]:
+		var original := Vector3(2.385, shelf_y, 3.30)
+		var size := Vector3(.29, .025, 1.60)
+		var want: Mesh = Joinery.member_source(size, ("WallRackShelf" + str(original)).hash())
+		var astray: Mesh = Joinery.member_source(size, ("WallRackShelf" + str(Fitout.RACK_AT + original)).hash())
+		for entry: Array in spec.get("appended", []):
+			if entry.size() < 3: continue
+			if (entry[1] as Transform3D).origin.distance_to(Fitout.RACK_AT + original) > 0.001: continue
+			if _same_grain(entry[0] as Mesh, want): seeded += 1
+			if _same_grain(entry[0] as Mesh, astray): wrong_matched += 1
+	_check(seeded == 2, "both shelves carry the grain the ORIGINAL recipe seeds, not their plot position: %d" % seeded)
+	_check(wrong_matched == 0, "and the plot-seeded grain really is a different plank, so this check can fail: %d matched" % wrong_matched)
 
 	# ---- the folded hood ----
 	# The INTACT hood, because the duct removes its rear end for the port — these checks are about
@@ -702,6 +732,22 @@ func _run() -> void:
 
 	print("RAMEN_DONE passed=%d failed=%d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## Do two Joinery members carry the same grain? Compared on UVs, because that is where the seed
+## lives: two members of one size differ in their grain mapping and not in their corners.
+func _same_grain(a: Mesh, b: Mesh) -> bool:
+	if a == null or b == null or a.get_surface_count() == 0 or b.get_surface_count() == 0: return false
+	var one: Array = a.surface_get_arrays(0)
+	var two: Array = b.surface_get_arrays(0)
+	if one.is_empty() or two.is_empty(): return false
+	if one[Mesh.ARRAY_TEX_UV] == null or two[Mesh.ARRAY_TEX_UV] == null: return false
+	var first: PackedVector2Array = one[Mesh.ARRAY_TEX_UV]
+	var second: PackedVector2Array = two[Mesh.ARRAY_TEX_UV]
+	if first.size() != second.size(): return false
+	for i: int in first.size():
+		if not first[i].is_equal_approx(second[i]): return false
+	return true
 
 
 ## Centroids of every opaque triangle a built house emits inside `box`, in house-local space.
