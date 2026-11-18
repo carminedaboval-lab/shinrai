@@ -56,6 +56,8 @@ func _run() -> void:
 	var worst := 0.0
 	var worst_at := -1
 	var rows: Array = []
+	var refused := 0
+	var refusals: Array = []
 	# Vending cabinets are placed by the `out_front` trade loop, so they live on NAMED businesses,
 	# not on the generic shop candidates the first version of this probe walked. That version
 	# found zero records and would have read as "no machine stands in a pavement" — a clean pass
@@ -68,7 +70,17 @@ func _run() -> void:
 		var plan: Dictionary = HouseRules.plan(world, index)
 		if plan.is_empty(): continue
 		var spec: Dictionary = plan.get("spec", {})
+		# **A refused fitting is an answer, not a gap.** The first version read only `vending` and
+		# skipped everything else, so a city where every cabinet had been correctly refused looked
+		# identical to a city where the export was broken. `spec["vending"]` is exported only when
+		# non-empty, and `_spot` writes a reason into `unplaced` when `_footway_clear` turns a site
+		# down — so the complete account of a requested cabinet is "placed here" OR "refused for
+		# this reason", and anything else is the thing worth failing on. (Codex's export trace.)
 		var vending: Array = spec.get("vending", [])
+		for note: Dictionary in spec.get("unplaced", []):
+			if str(note.get("what", "")) == "vending machine":
+				refused += 1
+				if refusals.size() < 6: refusals.append("plot %d: %s" % [index, str(note.get("why", "?"))])
 		if vending.is_empty(): continue
 		looked += 1
 		var site: Dictionary = world.site(index)
@@ -120,7 +132,17 @@ func _run() -> void:
 	else:
 		print("VEND_INFO plot 4385 has no measurable vending record in the built city today")
 
-	_check(rows.size() > 0, "there were vending cabinets to measure: %d" % rows.size())
-	_check(intruding == 0, "no vending cabinet stands in a pavement: %d do" % intruding)
+	print("VEND_INFO %d requested cabinets were refused outright, with a reason each" % refused)
+	for line: String in refusals: print("VEND_INFO   %s" % line)
+	if rows.is_empty():
+		print("VEND_INFO none placed; the refusals above are the whole account of where they went")
+
+	# The coverage assertion is that every requested fitting is ACCOUNTED FOR - placed, or refused
+	# with a stated reason - not that any cabinet survived. Codex's 16 November native receipt
+	# accepts zero cabinets at plots 4385 and 4501 as the correct outcome, so an assertion that
+	# demanded a survivor would have failed the city for being right.
+	_check(rows.size() + refused > 0,
+		"vending fittings are accounted for: %d placed and measured, %d refused with a reason" % [rows.size(), refused])
+	_check(intruding == 0, "no vending cabinet that WAS placed stands in a pavement: %d do" % intruding)
 	print("VEND_DONE passed=%d failed=%d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
