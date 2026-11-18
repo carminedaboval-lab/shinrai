@@ -105,7 +105,22 @@ Full detail is in [LOADING_AND_MENUS.md](LOADING_AND_MENUS.md) under "Guardrails
 - `tools/render_midori_biomes.ps1`: a locked, verified capture runner (Windows).
 - `tools/weapon_real/`: gun builders and render/validation.
 - `tests/bodycam_capture.gd`, `tests/train_ride_capture.gd`, `tests/home_base_capture.gd`, `tests/district_capture.gd`: capture runs for those areas.
+- `tests/map1_world_capture.gd` takes Map 1's named views. Two switches worth knowing: `--matte` builds the streets with the reflective surfaces off and writes `_matte` pictures, for a same-camera before; `--aim=tx,tz,ex,ez[,eye[,target]]` takes one picture of any point from any other and writes `look_aim<N>.jpg`, so checking a building that has no named view costs an argument rather than an edit.
 - Finished comparison sheets for the owner go in `reports/`.
+
+## What the city is made of (materials)
+
+Until 2026-11-18 **every surface in Map 1 answered light the same way.** There were 15 `roughness` assignments across `scripts/map1`, 13 of them between 0.83 and 0.95, and exactly two `metallic` assignments in the whole city, both the one traffic mirror. Seven files declared a metal colour — `GALVANISED`, `PORCELAIN` and `IRON` in the street, five separate `STEEL`s, a `BRASS`, an `ENAMEL` — and not one had a metal material. Colour was being used to record what a thing is made of and the renderer was never told.
+
+That is why screen-space reflections rendered byte-identical and why 32 reflection probes moved the windows by under four levels in 255. Neither was broken. There was nothing smooth enough to reflect into.
+
+- `scripts/map1/map1_surfaces.gd` holds all of it: `Surfaces.of("galvanised" | "stainless" | "aluminium" | "brass" | "painted" | "glazed" | "plastic" | "polished_stone" | "indoor_floor" | "tile")`, cached and shared. Every class keeps `vertex_color_use_as_albedo`, so adopting one changes no colour, only the response to light. An unknown name returns the city's old matte value, so a typo is a no-op.
+- **Three rules it follows, and they are the easy ones to get wrong.** `metallic` describes conduction, so it is 1.0 or 0.0. **Paint is a dielectric**, so painted steel is `metallic 0.0` — a painted guardrail at 1.0 reads as bare chrome. **Rust is a dielectric too**, so the street's rusted `IRON` grate is deliberately left as matte as it was.
+- The values are baselines off Roblox's material table and Unreal's docs, both of which call their own figures a starting point rather than measurements; the weathering offsets on top are a judgement. Codex has been asked for measured roughness for galvalume, aluminium sash, polycarbonate and glazed kawara.
+- **Never use `material_override` on a mesh that has more than one surface.** It covers every surface and silently flattens the others back out. This caught the street's kerb gate, the koban and the filling station. Put the material on the surface with `surface_set_material`.
+- `ShellMesh.commit(into, surface_material)` adds a surface to an existing mesh, so a builder can keep a second ShellMesh for its steel or glazing and still produce one mesh and one node. Called with no arguments it behaves exactly as it always did.
+- **`tests/probe_city_materials.gd` prints every distinct material in the built city with the triangles on it.** Run it before believing anything about how the city answers light. One line of its output would have saved the whole SSR and probe detour. 82.65% of the city sits on the ground `ShaderMaterial`, which it cannot read, so the road and pavement finish lives in that shader and is a separate question.
+- Done so far: street pole steel and insulators; plaza bench and lamp paint plus the lamp's acrylic diffuser; the koban's panes; the filling station's glazing and painted steel. **Not done: the houses.** They funnel everything into one `ShellMesh` with one material, and that mesh is shared by the LOOK/FULL promotion which must stay `SAME_PICTURE`, so giving house steel and indoor floors a material needs either per-surface splits (about +317 draw calls on 2,226) or a vertex-attribute shader. Codex has been asked whether anything indexes surface 0 first.
 
 ## The owner's standing preferences (important)
 
