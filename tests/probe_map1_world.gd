@@ -1436,6 +1436,21 @@ func _cuts() -> void:
 ## trades got their shop fronts (taken 2026-11-14): [box, its x, its z, the md5 of
 ## HouseRules.signature]. A box that is no longer at that place is left out (the map was made
 ## again). If the house rules or the dress are changed on purpose, take these again.
+##
+## **1695, 2061 and 2184 currently fail, and the cause is known and is NOT their geometry.**
+## `signature()` duplicates the whole spec, erases only `id` and hashes the lot, so a purely
+## DESCRIPTIVE record added to the spec moves the hash although the thing it describes is
+## untouched. `7d477d8` (16 Nov) added `spec["counters"]`, emitted from the `"living"` room case,
+## which does not require a business — so unnamed shop-houses with a living-room kitchen gained a
+## field. Proved rather than assumed, by `tests/probe_signature_drift.gd`: for each of the three,
+## erasing `counters` ALONE from an in-memory copy restores the stored hash exactly, tested
+## against all 21 keys rather than only the suspected one. The other three fixtures have no such
+## kitchen and still match. (Traced by Codex from history; confirmed here by measurement.)
+##
+## They are deliberately NOT refreshed. Re-taking a baseline that drifted on someone else's
+## deliberate commit is how a real regression gets buried, and the open design question — whether
+## this check should hash geometry separately from descriptive records, since it will drift again
+## the next time anyone adds one — belongs to whoever owns that decision, not to a quiet edit here.
 const PLAIN_SHOPS: Array[Array] = [
 	[189, -296.25, -464.0, "b7f767c81081a5d87418e327a39abc19"], [1318, 708.47, 184.61, "e40e2c33ba14dda9ffc77e63d798432f"],
 	[1695, -217.11, 403.16, "b21ae34e4e923e64bde8af9f71a3a5e8"], [2061, 44.94, 311.93, "1a1a553e442496818afbf6e56a716d7a"],

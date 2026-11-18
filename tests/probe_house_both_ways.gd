@@ -90,6 +90,39 @@ func _run() -> void:
 		_bucket(full, full.global_transform, 0.0005, a)
 		_bucket(look, look.global_transform, 0.0005, b)
 		_bucket(twin, twin.global_transform, 0.0005, again)
+		# **The same comparison again with the houses at the origin**, reported beside the one
+		# above rather than in place of it.
+		#
+		# Codex's reading: this fixture stands the houses at (3000, 0, 3000), where float32
+		# spacing is 2^-12 m = 0.244 mm — comparable with the 0.5 mm this buckets centroids to.
+		# FULL keeps its closed door leaves as nested Node3D transforms while LOOK bakes the same
+		# boxes into the shell in house coordinates, so the two paths compose their transforms in
+		# a different order and can round differently before `frame.affine_inverse()` subtracts
+		# the big origin back off. If the gap closes at the origin, the difference is this
+		# harness's arithmetic; if it survives, the houses really do differ and the distance was
+		# never the point. Printed as a diagnostic, never as a pass: moving a fixture until a
+		# check agrees with you is not evidence.
+		var near_full: Node3D = HouseKit.build(plan.spec, true)
+		var near_look: Node3D = HouseKit.build_look(plan.spec)
+		for one: Node3D in [near_full, near_look]:
+			root.add_child(one)
+			one.global_position = Vector3.ZERO
+		var near_a := {}
+		var near_b := {}
+		_bucket(near_full, near_full.global_transform, 0.0005, near_a)
+		_bucket(near_look, near_look.global_transform, 0.0005, near_b)
+		var near_only_full := 0
+		var near_only_look := 0
+		for key: String in near_a:
+			var near_gap: int = int(near_a[key]) - int(near_b.get(key, 0))
+			if near_gap > 0: near_only_full += near_gap
+		for key: String in near_b:
+			var near_gap_back: int = int(near_b[key]) - int(near_a.get(key, 0))
+			if near_gap_back > 0: near_only_look += near_gap_back
+		print("BOTH_INFO plan %d at the origin instead of 3000 m out: %d in the full house only, %d in the outside-only house only" % [
+			index, near_only_full, near_only_look])
+		near_full.free()
+		near_look.free()
 		# First: is one build path even repeatable? Two outside-only houses from one spec.
 		var wobble := 0
 		for key: String in b: wobble += absi(int(b[key]) - int(again.get(key, 0)))
