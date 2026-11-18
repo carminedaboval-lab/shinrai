@@ -139,6 +139,16 @@ Do it in this order, because everything else depends on the first step:
 
 Washing is unresolved on purpose: the Yakitori sink needs a void under its rim, so dropping it on the solid native worktop gives a basin with no inside. Either author a counter section that can take it, or site it somewhere measured.
 
+## Road markings at stop junctions: measured, and NOT worth building yet
+
+The owner asked for signs on the roads, and the plan marks **30 junctions `stop`** (plus 76 signals, 2 scramble, 2 give way) with nothing painting 止まれ at any of them. That looks like the street-shrine opportunity — a thing the data asks for that nothing builds — and it is not, for one measured reason.
+
+**Zero of the 30 are within 40 m of a finished street edge.** The nearest is 46 m away and the rest run to hundreds. Painting them would produce thirty markings in parts of the city that are still colour in the ground picture, where no player can stand. (Measured 2026-11-18 against the 95 built edges, the same way the shrine plots were.)
+
+The finished street is not short of road paint either: `map1_trial_asphalt.gdshader` already supplies the zebra, stop bar and interrupted edge lines at the shop-row crossing, and the lowered kerbs and signal heads are built. So for the part of the city a player can reach, this item is substantially done, and the rest waits on road, not on a builder.
+
+Re-measure before starting it. When the stop-junction count within reach stops being zero, it becomes worth a module.
+
 ## The owner's standing preferences (important)
 
 - Realism first. They reject anything that looks fake or "low quality".
