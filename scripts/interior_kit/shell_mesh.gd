@@ -215,7 +215,17 @@ func drum(frame: Transform3D, radius: float, height: float, sides: int, color: C
 		var p1 := way1 * radius
 		var q0 := way0 * upper
 		var q1 := way1 * upper
-		quad(frame * (p0 - up), frame * (p1 - up), frame * (q1 + up), frame * (q0 + up), frame.basis * (way0 + way1), color)
+		# **A sloped face does not have a horizontal normal.** When the two radii differ this quad
+		# leans, and lighting it along the radial bisector — correct for a cylinder — lights it as
+		# though it stood upright. The cone came out shaded like a tube. So the sloped case takes
+		# the face's own direction, from its slant edge crossed with its tangent edge; the
+		# cylinder case keeps the bisector it has always had, so no existing mesh changes by a
+		# single byte. (Codex found this and sent the expression; it agrees with the bisector in
+		# the limit, which is why the legacy branch can stay.)
+		var face := frame.basis * (way0 + way1)
+		if not is_equal_approx(upper, radius):
+			face = frame.basis * ((q0 - p0 + Vector3.UP * height).cross(p1 - p0))
+		quad(frame * (p0 - up), frame * (p1 - up), frame * (q1 + up), frame * (q0 + up), face, color)
 		if cap_top: triangle(frame * up, frame * (q0 + up), frame * (q1 + up), frame.basis.y, color)
 		if cap_bottom: triangle(frame * -up, frame * (p0 - up), frame * (p1 - up), -frame.basis.y, color)
 
