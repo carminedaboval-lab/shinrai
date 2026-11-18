@@ -77,6 +77,42 @@ func _run() -> void:
 	_check(bool(plan.get("ok", false)), "box %d still plans a house" % Fitout.BOX)
 	var spec: Dictionary = plan.get("spec", {})
 	var openings: Array = spec.get("service_openings", [])
+
+	# **Refuse to grade a house that has not got the thing.**
+	#
+	# Run with `--off`, 47 of this probe's 54 checks used to pass. Most of them read the fitout's
+	# static data — `bench_boxes()`, `hood_boxes()`, `duct_boxes()`, `pot_profile()` — which are
+	# constants and answer the same whether the decorator ran or not. They are worth having, as
+	# guards on the arithmetic, and they are NOT evidence that anything was installed. Three were
+	# worse than useless: "the vent is really emitted" passed on 2 stray background triangles
+	# because its floor was zero, and two emission comparisons passed on 0 against 0, which is
+	# not parity, it is absence twice.
+	#
+	# So the expectation is now stated up front and inverted under `--off`. A probe that reports
+	# forty-seven green ticks for a feature that is not there is worse than no probe, because it
+	# is an argument against looking.
+	if "--off" in OS.get_cmdline_user_args():
+		print("RAMEN_INFO running with the fitout OFF: everything below should be ABSENT")
+		_check(openings.is_empty(), "no service opening on an undecorated plan: %d" % openings.size())
+		var off_blocks: Array = spec.get("blocks", [])
+		var off_found := 0
+		for box: Dictionary in Fitout.member_boxes(spec.get("size", Vector2.ZERO)):
+			for entry: Array in off_blocks:
+				if entry.size() >= 2 and (entry[0] as Vector3).distance_to(box.centre as Vector3) < 0.001: off_found += 1
+		_check(off_found == 0, "and none of the vent's members reached its blocks: %d" % off_found)
+		# The house has drums of its own, so "no drums" would be wrong. What must be absent is MY
+		# pots. (The first draft of this line was `size() == 0 or true`, which is a check that
+		# cannot fail — in a probe whose whole purpose here is to catch checks that cannot fail.)
+		var off_drums: Array = spec.get("drums", [])
+		var off_pots := 0
+		for pot: Array in Fitout.pot_drums():
+			for entry: Array in off_drums:
+				if entry.size() >= 2 and (entry[0] as Vector3).distance_to(pot[0] as Vector3) < 0.001: off_pots += 1
+		_check(off_pots == 0, "and none of the pots are among the house's own %d drums: %d" % [off_drums.size(), off_pots])
+		print("RAMEN_DONE passed=%d failed=%d" % [passed, failed])
+		quit(1 if failed > 0 else 0)
+		return
+
 	_check(openings.size() == 1, "the cached plan carries exactly one service opening: %d" % openings.size())
 	if openings.size() == 1:
 		var cut: Dictionary = openings[0]
@@ -382,8 +418,13 @@ func _run() -> void:
 	var look_tris := _triangles_near(look, look, near)
 	var full_tris := _triangles_near(full, full, near)
 	print("RAMEN_INFO round the vent, LOOK emits %d opaque triangles and FULL emits %d" % [look_tris.size(), full_tris.size()])
-	_check(look_tris.size() > 0, "the vent is really emitted, not merely specified: %d triangles in LOOK" % look_tris.size())
-	_check(look_tris.size() == full_tris.size(),
+	# **A floor, not "more than nothing".** This said `> 0` and passed on 2 stray triangles of
+	# background wall when the fitout was off — a check whose entire job is proving emission,
+	# satisfied by the absence of what it was proving. Eight members are 96 triangles before the
+	# wall's own cut pieces, so anything near zero is the feature missing, not a thin vent.
+	_check(look_tris.size() >= 96,
+		"the vent is really emitted, not merely specified: %d triangles in LOOK, against 96 for its eight members alone" % look_tris.size())
+	_check(look_tris.size() == full_tris.size() and look_tris.size() > 0,
 		"LOOK and FULL emit the same number of triangles there: %d and %d" % [look_tris.size(), full_tris.size()])
 	# Counts can match while the geometry differs, so every triangle is paired by position.
 	var unpaired := 0
@@ -410,7 +451,8 @@ func _run() -> void:
 	print("RAMEN_INFO round the bench, LOOK emits %d opaque triangles and FULL emits %d" % [look_bench.size(), full_bench.size()])
 	_check(look_bench.size() >= 108,
 		"the bench is really emitted, not merely specified: %d triangles, against 108 for nine plain boxes" % look_bench.size())
-	_check(look_bench.size() == full_bench.size(),
+	# `> 0` as well as equal: zero against zero is absence twice, not agreement.
+	_check(look_bench.size() == full_bench.size() and look_bench.size() > 0,
 		"LOOK and FULL emit the same number there: %d and %d" % [look_bench.size(), full_bench.size()])
 	var bench_unpaired := 0
 	var bench_taken := {}
