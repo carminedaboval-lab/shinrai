@@ -62,7 +62,10 @@ func _run() -> void:
 	var map: Node3D = Blockout.new()
 	map.name = "Map1Blockout"
 	map.with_player = false
-	map.ramen_fitout = true          # the probe turns it on; the city does not
+	# The probe turns it on; the city does not. `--off` leaves it off, which is how the checks
+	# below are shown to be sensitive to the thing they test rather than passing on their own:
+	# with the decoration absent they must fail, and the member-matching one must find zero.
+	map.ramen_fitout = not ("--off" in OS.get_cmdline_user_args())
 	root.add_child(map)
 	for i: int in 20: await process_frame
 	var world: Node = map.world
@@ -125,9 +128,28 @@ func _run() -> void:
 		"none" if in_exit.is_empty() else ", ".join(PackedStringArray(in_exit))))
 
 	# ---- it did not disturb the room ----
+	# **Each member is looked for by its own position**, not counted.
+	#
+	# This asserted `blocks.size() >= 8`, and 185 already carries 22 blocks of its own — so it
+	# passed whether or not a single member had been appended, and would have gone on passing if
+	# the append were deleted. Codex caught it. It is the same vacuous shape as the vending probe
+	# that demanded a surviving cabinet: a check that cannot see the thing it is clearing.
 	var blocks: Array = spec.get("blocks", [])
 	print("RAMEN_INFO the spec carries %d blocks with the vent in it" % blocks.size())
-	_check(blocks.size() >= 8, "the vent's members reached the spec's blocks: %d" % blocks.size())
+	var found := 0
+	var solid_members := 0
+	for box: Dictionary in boxes:
+		for entry: Array in blocks:
+			if entry.size() < 4: continue
+			if (entry[0] as Vector3).distance_to(box.centre as Vector3) > 0.001: continue
+			if (entry[1] as Vector3).distance_to(box.size as Vector3) > 0.001: continue
+			found += 1
+			if bool(entry[3]): solid_members += 1
+			break
+	_check(found == 8, "all eight members are really in the spec's blocks, matched by position and size: %d of 8" % found)
+	# Solidity is asserted because it is a deliberate choice: a steel cowl in a shooter that
+	# bullets pass through is wrong in the one way a player will find.
+	_check(solid_members == 8, "and each one is solid, so it stops a bullet: %d of 8" % solid_members)
 	# The loot marker is a hard constraint, not a thing to move for a tidy layout.
 	var loot := Vector3(5.525, 0.0, 4.50)
 	var fouled := false

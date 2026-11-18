@@ -117,7 +117,18 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 			origin.x - (along + local.x),
 			middle_y + local.y,
 			origin.z - local.z)
-		blocks.append([centre, size3, VENT_PAINT, false, 0.0])
+		# **Solid, and that is a decision rather than a default.** The first version made every
+		# member visual-only, reasoning that at 2.2 m the cowl is above a player's capsule (radius
+		# 0.36, top near 1.78 m) so nothing could ever touch it. That is true of walking into it
+		# and irrelevant to the game this is: Shinrai is a shooter, and a steel cowl that bullets
+		# pass through is wrong in the one way a player will actually find. The collider costs
+		# eight box shapes on one FULL house.
+		#
+		# Solidity does not close the bore: every sleeve member stops ON the 0.20 boundary rather
+		# than inside it (the left jamb spans -0.12..-0.10 against a bore starting at -0.10), and
+		# the cowl is a shell with no bottom. The probe asserts that as a volume test rather than
+		# trusting this paragraph.
+		blocks.append([centre, size3, VENT_PAINT, true, 0.0])
 	spec["blocks"] = blocks
 
 	var out: Dictionary = plan.duplicate()
