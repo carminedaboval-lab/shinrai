@@ -263,15 +263,36 @@ static func cabinet_frame() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, PI * 0.5), SINK_PLOT)
 
 
-## The basin's five steel boxes, from the repaired candidate's own host frame.
-static func sink_basin() -> Array:
+## **The wash run's steelwork, read off the recipe rather than inferred from a quotation.**
+##
+## The first version of this had five boxes and two of them in the wrong place — basin sides at
+## 2.09/2.47 against the real 2.095/2.465, ends at 3.32/4.14 against 3.33/4.13 — because I built
+## from the handful of lines a review document happened to quote instead of opening the recipe I
+## already had. It also omitted the prep top and the two rim sides and ends entirely. A partial
+## quotation reads like a complete list when you want it to be one.
+##
+## Nine boxes, in the candidate's own host frame, which reaches plot by pure translation because
+## the whole fixture has no yaw of its own.
+static func sink_metal() -> Array:
 	var out: Array = []
+	out.append({"centre": SINK_HOST + Vector3(2.28, 1.025, 2.86), "size": Vector3(.48, .04, .72)})
+	for x: float in [2.065, 2.495]:
+		out.append({"centre": SINK_HOST + Vector3(x, 1.025, 3.72), "size": Vector3(.05, .04, .94)})
+	for z: float in [3.28, 4.19]:
+		out.append({"centre": SINK_HOST + Vector3(2.28, 1.025, z), "size": Vector3(.38, .04, .06)})
 	out.append({"centre": SINK_HOST + Vector3(2.28, .855, 3.73), "size": Vector3(.38, .018, .82)})
-	for x: float in [2.09, 2.47]:
+	for x: float in [2.095, 2.465]:
 		out.append({"centre": SINK_HOST + Vector3(x, .94, 3.73), "size": Vector3(.018, .17, .82)})
-	for z: float in [3.32, 4.14]:
+	for z: float in [3.33, 4.13]:
 		out.append({"centre": SINK_HOST + Vector3(2.28, .94, z), "size": Vector3(.38, .17, .018)})
 	return out
+
+
+## The cutting board: the one timber member outside the cabinet, and the one Codex told me twice
+## not to omit before I omitted it. Host frame, so its seed uses the host position the original
+## producer passed, not a cabinet-local one.
+static func sink_timber_extra() -> Array:
+	return [["CuttingBoard", Vector3(2.27, 1.057, 2.89), Vector3(.34, .025, .44), PALEWOOD]]
 
 
 ## The tap: an upright and a spout. The spout lies along -X, which is why the drums channel
@@ -393,7 +414,7 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		# the blocks channel — which already carries one. Swapping the X and Z extents by hand
 		# instead would reach the same box and lose the reason it is turned.
 		blocks.append([cabinet * (piece.centre as Vector3), piece.size, piece.colour, false, PI * 0.5])
-	for piece: Dictionary in sink_basin():
+	for piece: Dictionary in sink_metal():
 		blocks.append([piece.centre, piece.size, BASIN_METAL, false, 0.0])
 	spec["blocks"] = blocks
 
@@ -419,6 +440,15 @@ static func decorate(world: Node, index: int, plan: Dictionary) -> Dictionary:
 		var source: Mesh = Joinery.member_source(member_size, (label + str(at)).hash())
 		if source == null: continue
 		appended.append([source, frame * Transform3D(Basis.IDENTITY, at), Joinery.material(host, str(member[3]))])
+	# The cutting board stands on the prep top rather than in the cabinet, so it rides the host
+	# frame — a pure translation — and its seed uses the host position the original passed.
+	for member: Array in sink_timber_extra():
+		var label := str(member[0])
+		var at: Vector3 = member[1]
+		var board_size: Vector3 = member[2]
+		var source: Mesh = Joinery.member_source(board_size, (label + str(at)).hash())
+		if source == null: continue
+		appended.append([source, Transform3D(Basis.IDENTITY, SINK_HOST + at), Joinery.material(host, str(member[3]))])
 	spec["appended"] = appended
 	host.free()
 

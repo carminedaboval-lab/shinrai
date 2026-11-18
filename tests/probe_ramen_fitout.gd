@@ -289,7 +289,19 @@ func _run() -> void:
 			var arrays: Array = source.surface_get_arrays(0)
 			if not arrays.is_empty() and arrays[Mesh.ARRAY_TEX_UV] != null: with_uv += 1
 	print("RAMEN_INFO %d appended timber records across %d materials; %d carry UVs" % [appended.size(), materials.size(), with_uv])
-	_check(appended.size() == 20, "all twenty timber members reached the appended channel: %d" % appended.size())
+	# **Codex's mandatory contract: 21 timber members, 924 triangles, 9 darkwood and 12 wood.**
+	# My first version had 20 — it omitted the cutting board after being told twice not to, and
+	# that one member is the difference between matching the original fixture and not.
+	_check(appended.size() == 21, "all TWENTY-ONE timber members reached the appended channel, cutting board included: %d" % appended.size())
+	var board := 0
+	for member: Array in Fitout.sink_timber_extra():
+		if str(member[0]) == "CuttingBoard": board += 1
+	_check(board == 1, "the cutting board is carried: %d" % board)
+	# Ten: a prep top, two rim sides, two rim ends, a basin bottom, two basin sides, two basin
+	# ends. (Written as nine first — I counted the recipe wrong in the assertion while correcting
+	# the recipe itself, and the check caught my arithmetic rather than the geometry.)
+	_check(Fitout.sink_metal().size() == 10,
+		"and the wash run's steel is all ten boxes, not the five a partial quotation suggested: %d" % Fitout.sink_metal().size())
 	_check(materials.size() == 2, "and they carry exactly two distinct materials: %d" % materials.size())
 	# **The whole point of not using boxes.** If these arrive without UVs the grain is gone and a
 	# box would have been just as good.
