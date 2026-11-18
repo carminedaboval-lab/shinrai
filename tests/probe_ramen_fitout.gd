@@ -391,6 +391,74 @@ func _run() -> void:
 	_check(seeded == 2, "both shelves carry the grain the ORIGINAL recipe seeds, not their plot position: %d" % seeded)
 	_check(wrong_matched == 0, "and the plot-seeded grain really is a different plank, so this check can fail: %d matched" % wrong_matched)
 
+	# ---- does 16 mm actually separate the dishes? ----
+	#
+	# Codex established the original 12 mm pitch interpenetrates, from the profile table: maximum
+	# vertical ceramic thickness 15.368 mm at radius 55. I changed the pitch on the strength of
+	# that and asserted nothing, which leaves the fix resting on someone else's arithmetic about a
+	# shape neither of us had measured as built.
+	#
+	# Two identical coaxial dishes offset by `pitch` miss each other exactly when the ceramic's
+	# vertical thickness at every radius is less than the pitch. So this measures that thickness on
+	# the emitted lathe: vertices binned by radius, and the worst bin's Y span taken. It is the
+	# same claim, made against the mesh rather than the recipe, and it would have failed at 12 mm.
+	var dish: Mesh = null
+	for entry: Array in spec.get("appended", []):
+		if entry.size() < 3 or entry[2] is ShaderMaterial: continue
+		if absf((entry[1] as Transform3D).origin.y - (Fitout.RACK_AT.y + 1.573)) < 0.001: dish = entry[0]
+	_check(dish != null, "the first dish is there to measure")
+	if dish != null:
+		# **Measured on the surface, not on its corners.** The first version of this binned vertices
+		# by radius and reported 9 mm — because a lathe only has vertices at its profile's
+		# breakpoints, and the thickest section at radius 55 falls in the middle of a segment where
+		# the inner wall has no vertex at all. It read the one radius where both surfaces happen to
+		# have a vertex, the axis, and called that the maximum. The negative half of this check is
+		# what caught it: 9 mm would have been safe at 12 mm pitch too, so the assertion that the
+		# original was unsafe failed and said so.
+		#
+		# So the surface is crossed rather than sampled: every mesh edge that spans a given radius
+		# is interpolated to find where the ceramic actually is at that radius.
+		var arrays: Array = dish.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: Variant = arrays[Mesh.ARRAY_INDEX]
+		var total: int = (index as PackedInt32Array).size() if index != null else points.size()
+		var edges: Array = []
+		for n: int in range(0, total, 3):
+			var corner: Array = []
+			for k: int in 3:
+				var p: Vector3 = points[index[n + k] if index != null else n + k]
+				corner.append(Vector2(Vector2(p.x, p.z).length(), p.y))
+			for pair: Array in [[corner[0], corner[1]], [corner[1], corner[2]], [corner[2], corner[0]]]:
+				edges.append(pair)
+		var thickest := 0.0
+		var at_radius := 0
+		for step: int in range(1, 121):
+			var r := float(step) * 0.001
+			var under := INF
+			var over := -INF
+			for pair: Array in edges:
+				var a: Vector2 = pair[0]
+				var b: Vector2 = pair[1]
+				if absf(a.x - b.x) < 0.000001:
+					if absf(a.x - r) > 0.0005: continue
+					under = minf(under, minf(a.y, b.y))
+					over = maxf(over, maxf(a.y, b.y))
+					continue
+				if r < minf(a.x, b.x) or r > maxf(a.x, b.x): continue
+				var y: float = a.y + (b.y - a.y) * ((r - a.x) / (b.x - a.x))
+				under = minf(under, y)
+				over = maxf(over, y)
+			if over - under > thickest:
+				thickest = over - under
+				at_radius = step
+		print("RAMEN_INFO the dish's thickest ceramic is %.3f mm at radius %d mm, against a %.0f mm pitch" % [
+			thickest * 1000.0, at_radius, Fitout.DISH_PITCH * 1000.0])
+		_check(thickest < Fitout.DISH_PITCH,
+			"so the stack really is separated, measured on the mesh and not the recipe: %.3f mm under %.0f" % [
+				thickest * 1000.0, Fitout.DISH_PITCH * 1000.0])
+		# And the figure that made the original wrong, so this check is known to discriminate.
+		_check(thickest > 0.012, "while the original 12 mm pitch would not have been: %.3f mm over 12" % (thickest * 1000.0))
+
 	# ---- the folded hood ----
 	# The INTACT hood, because the duct removes its rear end for the port — these checks are about
 	# the member set the Yakitori source supplies, not about what the duct then does to it.
