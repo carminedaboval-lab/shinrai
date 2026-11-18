@@ -135,6 +135,25 @@ func _run() -> void:
 	_check(wanted.size() == 32, "the chosen set is Codex's 32 shapes: %d" % wanted.size())
 	_check(matched == 32, "all 32 are really in the built body at their own size: %d, missing %s" % [matched, str(missing)])
 
+	# The envelope of what became solid. Worth printing rather than deriving later: the question
+	# "can this new collision reach somebody walking down the aisle" is asked about this box, and
+	# the cabinet's shapes are turned by the cabinet's yaw, so their plot extent is not their size.
+	var low := Vector3(INF, INF, INF)
+	var high := Vector3(-INF, -INF, -INF)
+	for i: int in shapes.size():
+		if not taken.has(i): continue
+		var box: Dictionary = shapes[i]
+		var b: Basis = box.basis
+		var h: Vector3 = (box.size as Vector3) * 0.5
+		var reach := Vector3(
+			absf(b.x.x) * h.x + absf(b.y.x) * h.y + absf(b.z.x) * h.z,
+			absf(b.x.y) * h.x + absf(b.y.y) * h.y + absf(b.z.y) * h.z,
+			absf(b.x.z) * h.x + absf(b.y.z) * h.y + absf(b.z.z) * h.z)
+		low = low.min(box.at - reach)
+		high = high.max(box.at + reach)
+	print("HULL_INFO the 32 occupy plot X %.3f..%.3f, Y %.3f..%.3f, Z %.3f..%.3f" % [
+		low.x, high.x, low.y, high.y, low.z, high.z])
+
 	# What must NOT have one. A pull is 12 mm of hardware; a cutting board is loose on a worktop.
 	var forbidden := 0
 	for piece: Dictionary in Fitout.cabinet_plain():
@@ -184,5 +203,5 @@ func _run() -> void:
 func _gather(node: Node, out: Array) -> void:
 	var shape := node as CollisionShape3D
 	if shape != null and shape.shape is BoxShape3D:
-		out.append({"at": shape.global_position, "size": (shape.shape as BoxShape3D).size})
+		out.append({"at": shape.global_position, "size": (shape.shape as BoxShape3D).size, "basis": shape.global_transform.basis})
 	for child: Node in node.get_children(): _gather(child, out)
