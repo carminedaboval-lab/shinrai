@@ -242,6 +242,44 @@ var bounce_light := true
 var camera_exposure := true
 ## The ground drawn with a real surface (grass, worn hard standing) instead of flat colour.
 var ground_surface := true
+## The stand-in buildings drawn with a real wall surface instead of flat colour
+## (map1_box_wall.gdshader says what and why). Off, every box is the flat colour it was.
+var box_surface := true
+const BOX_WALL_SHADER := "res://scripts/map1/map1_box_wall.gdshader"
+## What each kind of stand-in building's walls are, in the house shell's own numbering:
+## 1 render, 3 boards, 4 cast concrete. A kind not listed here is not a building (a mast, a
+## vehicle, a container, a crane) and stays the plain colour.
+const BOX_WALL_KINDS := {
+	"house": 1, "small": 1, "shop": 1, "apartment": 1, "luxury": 1, "landmark": 1,
+	"timber": 3, "shed": 3,
+	"building": 4, "tall": 4, "slab": 4, "office": 4, "carpark": 4, "mall": 4, "hall": 4,
+	"terminal": 4, "hangar": 4, "stadium": 4, "tower": 4, "dam": 4, "deck": 4, "pillar": 4,
+}
+const BOX_WALL_MAPS := {
+	"render_grain": "res://assets/shinrai/near_city/textures/white_stucco_diff.jpg",
+	"render_grain_normal": "res://assets/shinrai/near_city/textures/white_stucco_nor.jpg",
+	"weather_tone": "res://assets/shinrai/near_city/textures/plastered_wall_03_diff.jpg",
+	"weather_normal": "res://assets/shinrai/near_city/textures/plastered_wall_03_nor.jpg",
+	"weather_rough": "res://assets/shinrai/near_city/textures/plastered_wall_03_rough.jpg",
+	"board_tone": "res://assets/shinrai/near_city/textures/japanese_cedar_planks_diff.jpg",
+	"board_normal": "res://assets/shinrai/near_city/textures/japanese_cedar_planks_nor.jpg",
+}
+
+
+## The skin of one kind of stand-in building: `colour` with a wall surface on it, or null if
+## this kind is not a building, the switch is off, or a photograph is missing.
+func _box_wall_material(kind: String, colour: Color) -> ShaderMaterial:
+	if not box_surface or not BOX_WALL_KINDS.has(kind): return null
+	if not ResourceLoader.exists(BOX_WALL_SHADER): return null
+	for key: String in BOX_WALL_MAPS:
+		if not ResourceLoader.exists(BOX_WALL_MAPS[key]): return null
+	var material := ShaderMaterial.new()
+	material.shader = load(BOX_WALL_SHADER)
+	for key: String in BOX_WALL_MAPS:
+		material.set_shader_parameter(key, load(BOX_WALL_MAPS[key]))
+	material.set_shader_parameter("tint", colour)
+	material.set_shader_parameter("wall_kind", int(BOX_WALL_KINDS[kind]))
+	return material
 
 
 func _build_photo_sky() -> void:
@@ -1352,6 +1390,9 @@ func _build_boxes() -> void:
 			skin.emission = Color(0.45, 0.85, 1.0)
 			skin.emission_energy_multiplier = 3.0
 		instance.material_override = skin
+		# A stand-in building gets a wall surface in the same colour (shut ones included).
+		var wall := _box_wall_material(kind.get_slice("-", 0), colour)
+		if wall != null: instance.material_override = wall
 		add_child(instance)
 
 

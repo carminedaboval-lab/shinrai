@@ -55,6 +55,9 @@ func _run() -> void:
 		(load("res://scripts/map1/map1_garden_wall.tres") as ShaderMaterial).set_shader_parameter("surface_detail", false)
 		load("res://scripts/interior_kit/window.gd").plain_panes = true
 		map.ground_surface = false
+		map.box_surface = false
+	# (--plain-boxes: only the stand-in buildings flat again, the rest of the surfaces kept.)
+	if "--plain-boxes" in OS.get_cmdline_user_args(): map.box_surface = false
 	if "--no-bounce" in OS.get_cmdline_user_args(): map.bounce_light = false
 	if "--fixed-exposure" in OS.get_cmdline_user_args(): map.camera_exposure = false
 	# (--ramen-vent: the 185 rear extract on, for the staged picture its review needs. Off in the
