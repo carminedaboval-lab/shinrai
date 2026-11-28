@@ -46,6 +46,17 @@ func _run() -> void:
 	# (--matte: the streets' steel and porcelain left on the one matte material, for a before
 	# picture of exactly the same camera. Pictures get _matte.)
 	if "--matte" in OS.get_cmdline_user_args(): map.reflective_surfaces = false
+	# (--old-light: the lighting as it was before the look pass, for a same-camera before.
+	#  --no-bounce / --fixed-exposure: one part of the look pass off, to see what each is worth.)
+	if "--old-light" in OS.get_cmdline_user_args(): map.photo_light = false
+	# (--plain-surfaces: every house face one flat colour again, as before the surfaces pass,
+	# for a same-camera before.)
+	if "--plain-surfaces" in OS.get_cmdline_user_args():
+		(load("res://scripts/map1/map1_garden_wall.tres") as ShaderMaterial).set_shader_parameter("surface_detail", false)
+		load("res://scripts/interior_kit/window.gd").plain_panes = true
+		map.ground_surface = false
+	if "--no-bounce" in OS.get_cmdline_user_args(): map.bounce_light = false
+	if "--fixed-exposure" in OS.get_cmdline_user_args(): map.camera_exposure = false
 	# (--ramen-vent: the 185 rear extract on, for the staged picture its review needs. Off in the
 	# city, so an ordinary capture shows the shop as it ships.)
 	if "--ramen-vent" in OS.get_cmdline_user_args(): map.ramen_fitout = true
@@ -404,6 +415,16 @@ func _shot(view: String, eye: Vector3, target: Vector3, fov: float, indoors: boo
 		await process_frame
 		waited += 1
 	for i: int in 150: await process_frame
+	# What this view costs to draw, averaged over 40 frames (GPU and CPU render time, ms).
+	var rid := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var gpu := 0.0
+	var cpu := 0.0
+	for i: int in 40:
+		await RenderingServer.frame_post_draw
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+		cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
+	print("MAP1_VIEW_COST %s gpu_ms=%.2f cpu_ms=%.2f draws=%d" % [view, gpu / 40.0, cpu / 40.0, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))])
 	var image := root.get_texture().get_image()
 	# A before picture must not overwrite the after one, or the comparison is a picture of itself.
 	var suffix := "_matte" if "--matte" in OS.get_cmdline_user_args() else ""

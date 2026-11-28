@@ -79,13 +79,24 @@ var _ring: MeshInstance3D
 var _litter: Array[MeshInstance3D] = []
 var _hold_frame := -1000
 
-static var _pane_material: StandardMaterial3D
+static var _pane_material: Material
 static var _shard_material: StandardMaterial3D
 
+## The pane as it was before the look pass (a pale tint at 24 %), for a same-camera before.
+static var plain_panes := false
 
-## Clear glass for a pane: one material shared by every kit window.
-static func pane_material() -> StandardMaterial3D:
-	if _pane_material == null: _pane_material = _glass(Color(0.66, 0.78, 0.80, 0.24), 0.04)
+
+## Clear glass for a pane: one material shared by every kit window. It shows the room behind a
+## little darker and mirrors the street in front, more strongly the more it is looked along
+## (kit_glass.gdshader says why).
+static func pane_material() -> Material:
+	if _pane_material == null:
+		if plain_panes:
+			_pane_material = _glass(Color(0.66, 0.78, 0.80, 0.24), 0.04)
+		else:
+			var glass := ShaderMaterial.new()
+			glass.shader = preload("res://scripts/interior_kit/kit_glass.gdshader")
+			_pane_material = glass
 	return _pane_material
 
 

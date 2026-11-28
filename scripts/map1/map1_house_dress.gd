@@ -521,6 +521,11 @@ static func _colours(c: Dictionary) -> void:
 		colours["front_door"] = Color(0.30, 0.22, 0.15)
 	elif two_tone < 0.18 and int(c.floors) == 2:
 		colours["outer_wall_upper"] = _choice(look, WALLS.house)
+	# Say what each colour is made of (HouseKit.SURFACE_KINDS), so the shared house material can
+	# draw render as render and boards as boards. A timber house's lower wall is boards.
+	if kind == "timber": colours["outer_wall"] = HouseKit.surface(wall, 3)
+	if not colours.has("timber"): colours["timber"] = HouseKit.COLOURS.timber
+	HouseKit.tag_surfaces(colours)
 	c["colours"] = colours
 
 
@@ -974,7 +979,7 @@ static func _roof(c: Dictionary) -> void:
 	if sheet:
 		roof_top = 0.10
 		rise += HouseKit.RIDGE_TOP - roof_top
-		c.colours["roof"] = _choice(c.look, [Color(0.22, 0.23, 0.24), Color(0.27, 0.20, 0.17), Color(0.24, 0.31, 0.31), Color(0.33, 0.34, 0.35), Color(0.20, 0.25, 0.31), Color(0.30, 0.24, 0.20)])
+		c.colours["roof"] = HouseKit.surface(_choice(c.look, [Color(0.22, 0.23, 0.24), Color(0.27, 0.20, 0.17), Color(0.24, 0.31, 0.31), Color(0.33, 0.34, 0.35), Color(0.20, 0.25, 0.31), Color(0.30, 0.24, 0.20)]), 2)
 	c["roof_top"] = roof_top
 	c.features["roofing"] = "sheet metal" if sheet else "tile"
 	var pitch := rise / half
@@ -1071,7 +1076,7 @@ static func _entrance(c: Dictionary) -> void:
 				porch = "pent roof"
 		if porch == "none":
 			# (A shop with a trade hangs its own sign there: _shop_front.)
-			if not c.has("business"): _on_wall(c, front, (x0 + x1) * 0.5, 0.05, 2.44 + 0.30, x1 - x0 - 0.3, 0.52, 0.08, (c.colours.frame as Color).lerp(wall_colour, 0.55))
+			if not c.has("business"): _on_wall(c, front, (x0 + x1) * 0.5, 0.05, 2.44 + 0.30, x1 - x0 - 0.3, 0.52, 0.08, HouseKit.surface((c.colours.frame as Color).lerp(wall_colour, 0.55), 5))
 			porch = "sign board"
 	else:
 		var roll := float(c.wish.porch)
@@ -1645,7 +1650,7 @@ static func _trade_paint(c: Dictionary) -> void:
 	var colours: Dictionary = c.colours
 	if not colours.has("outer_wall_upper") and int(c.floors) == 2: colours["outer_wall_upper"] = colours.outer_wall
 	if not colours.has("gable_wall"): colours["gable_wall"] = colours.outer_wall
-	colours["outer_wall"] = trade.wall
+	colours["outer_wall"] = HouseKit.surface(trade.wall, 3)
 
 
 ## The words of a sign: fitted into `wide` by `tall` round `centre`, seen from the way `yaw`

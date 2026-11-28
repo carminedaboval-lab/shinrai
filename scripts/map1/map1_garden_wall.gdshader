@@ -31,6 +31,41 @@ uniform vec3 ink_0;
 uniform vec3 ink_1;
 uniform vec3 ink_2;
 
+// ---- What an ordinary face is made of (look pass, 2026-11-28) -------------------------------
+// An unmarked face used to be one flat colour at one roughness, whatever it was: render, roof,
+// floorboard and window frame all answered light identically, which is most of why a house read
+// as a model. HouseKit now says what each named colour IS, in the one channel nothing else uses:
+// vertex alpha = (255 - 4 * kind) / 255, so kinds 0..6 sit at 1.0 .. 0.906 — all above the 0.9
+// that separates them from a marked wall (0.20..0.74) and a nameplate (0.80). Kind 0 is alpha
+// 1.0 and keeps the old path exactly, so anything untagged looks as it always did.
+//   1 render   2 roof   3 wood   4 concrete   5 frame/gutter   6 indoor finish
+// Every map below is a photograph the project already owns (assets/shinrai/near_city/textures),
+// laid flat on the face in the HOUSE's own space: a face is flat, so one projection along its
+// own normal has no stretch and needs one sample per map, and a door keeps its grain when it
+// swings. Only brightness is taken from the photographs; the colour stays the house's own.
+uniform bool surface_detail = true;
+uniform sampler2D render_grain : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D render_grain_normal : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D weather_tone : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D weather_normal : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D weather_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D board_tone : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D board_normal : filter_linear_mipmap_anisotropic, repeat_enable;
+// How many metres one repeat of each photograph covers.
+uniform float render_grain_metres = 1.5;
+uniform float weather_metres = 6.5;
+uniform float concrete_metres = 2.6;
+uniform float board_metres = 1.9;
+// Mean encoded brightness of each photograph, measured from the files, so that multiplying by
+// (sample / mean) changes a surface's texture and not its overall colour.
+const float RENDER_GRAIN_MEAN = 0.8299;
+const float WEATHER_MEAN = 0.4959;
+const float BOARD_MEAN = 0.4199;
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+varying vec3 surface_local_position;
+varying vec3 surface_local_normal;
+
 vec3 atlas_srgb_color(vec3 encoded) {
     if (OUTPUT_IS_SRGB) { return encoded; }
     return mix(pow((encoded + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)),
@@ -57,6 +92,8 @@ float joint_coverage(float position_metres, float module_metres, float width_met
 void vertex() {
 	wall_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wall_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
+	surface_local_position = VERTEX;
+	surface_local_normal = NORMAL;
 	// Match StandardMaterial3D.vertex_color_is_srgb, converting RGB only.
 	// Match the expression in Godot 4.7.2's generated material verbatim.
 	if (!OUTPUT_IS_SRGB && abs(COLOR.a - 0.8) >= 0.01) {
@@ -100,6 +137,32 @@ void fragment() {
 	bool nameplate_face = abs(COLOR.a - 0.8) < 0.01;
 	bool marked_wall = COLOR.a < 0.9 && !nameplate_face;
 	bool vertical_face = abs(world_normal.y) < 0.20;
+
+	// The face's own flat frame, in the house's space: `across` runs level along the face and
+	// `rise` runs up it (up a wall, up a roof slope; for a floor or ceiling they are the house's
+	// own x and z). Derivatives are taken here, outside every branch.
+	vec3 local_normal = normalize(surface_local_normal);
+	vec3 across = cross(vec3(0.0, 1.0, 0.0), local_normal);
+	float across_length = length(across);
+	if (across_length > 0.0001) {
+		across /= across_length;
+	} else {
+		across = vec3(1.0, 0.0, 0.0);
+	}
+	vec3 rise = cross(local_normal, across);
+	vec2 plane = vec2(dot(surface_local_position, across), dot(surface_local_position, rise));
+	vec2 plane_dx = dFdx(plane);
+	vec2 plane_dy = dFdy(plane);
+	// Where this house stands and which way this face looks shift the broad weathering, so two
+	// houses, and two walls of one house, never carry the same marks in the same place.
+	vec3 house_origin = MODEL_MATRIX[3].xyz;
+	vec2 placed = plane + vec2(dot(house_origin, vec3(0.731, 0.113, 0.377)),
+		dot(house_origin, vec3(0.211, 0.519, 0.853))) +
+		vec2(dot(local_normal, vec3(3.1, 7.7, 5.3)), dot(local_normal, vec3(6.7, 2.3, 4.9)));
+	int surface_kind = int(floor((1.0 - COLOR.a) * 63.75 + 0.5));
+	vec3 bump = vec3(0.0, 0.0, 1.0);
+	bool bumped = false;
+
 	if (nameplate_face) {
         // No rounding of interpolated coordinates: the byte endpoints were
         // decoded before perspective interpolation. Coverage is linear R8.
@@ -156,5 +219,70 @@ void fragment() {
 		ALBEDO = wall_albedo * (1.0 - mortar_darkening * mortar);
 		ROUGHNESS = mix(0.92, 0.96, mortar);
 		AO = mix(1.0, 0.90, mortar);
+		if (surface_detail) {
+			// The block face itself: cast concrete, weathered like any other.
+			vec2 uv = placed / concrete_metres;
+			vec2 dx = plane_dx / concrete_metres;
+			vec2 dy = plane_dy / concrete_metres;
+			float tone = dot(textureGrad(weather_tone, uv, dx, dy).rgb, LUMA) / WEATHER_MEAN;
+			ALBEDO *= clamp(1.0 + 0.6 * (tone - 1.0), 0.78, 1.12);
+			bump = textureGrad(weather_normal, uv, dx, dy).rgb * 2.0 - 1.0;
+			// A joint is struck a few millimetres back from the face: its edges catch the light.
+			bump.xy *= 1.2 * (1.0 - mortar);
+			bumped = true;
+		}
+	} else if (surface_detail && surface_kind == 1) {
+		// Sprayed render: fine grain close to, broad weathering across the whole wall.
+		vec2 grain_uv = plane / render_grain_metres;
+		vec2 grain_dx = plane_dx / render_grain_metres;
+		vec2 grain_dy = plane_dy / render_grain_metres;
+		float grain = dot(textureGrad(render_grain, grain_uv, grain_dx, grain_dy).rgb, LUMA) / RENDER_GRAIN_MEAN;
+		vec2 broad_uv = placed / weather_metres;
+		float broad = dot(textureGrad(weather_tone, broad_uv, plane_dx / weather_metres, plane_dy / weather_metres).rgb, LUMA) / WEATHER_MEAN;
+		ALBEDO = COLOR.rgb * clamp(1.0 + 2.4 * (grain - 1.0), 0.84, 1.08) * clamp(1.0 + 0.62 * (broad - 1.0), 0.78, 1.09);
+		bump = textureGrad(render_grain_normal, grain_uv, grain_dx, grain_dy).rgb * 2.0 - 1.0;
+		bump.xy *= 3.0;
+		bumped = true;
+		ROUGHNESS = 0.92;
+	} else if (surface_detail && (surface_kind == 2 || surface_kind == 4)) {
+		// Roof sheet and cast concrete: the same weathered mineral face at two scales. Concrete
+		// takes the full photograph; a roof takes less of it and is a little smoother.
+		bool roof = surface_kind == 2;
+		float metres = roof ? weather_metres * 0.55 : concrete_metres;
+		vec2 uv = placed / metres;
+		vec2 dx = plane_dx / metres;
+		vec2 dy = plane_dy / metres;
+		float tone = dot(textureGrad(weather_tone, uv, dx, dy).rgb, LUMA) / WEATHER_MEAN;
+		ALBEDO = COLOR.rgb * clamp(1.0 + (roof ? 0.55 : 0.85) * (tone - 1.0), 0.72, 1.16);
+		bump = textureGrad(weather_normal, uv, dx, dy).rgb * 2.0 - 1.0;
+		bump.xy *= roof ? 0.8 : 1.2;
+		bumped = true;
+		float rough = textureGrad(weather_rough, uv, dx, dy).g;
+		ROUGHNESS = roof ? mix(0.62, 0.80, rough) : mix(0.78, 0.97, rough);
+	} else if (surface_detail && surface_kind == 3) {
+		// Boards: real cedar, its grain running up a wall or a door and along a floor. A floor
+		// is sealed and walked smooth; boards outdoors are not.
+		vec2 uv = plane / board_metres;
+		vec2 dx = plane_dx / board_metres;
+		vec2 dy = plane_dy / board_metres;
+		float tone = dot(textureGrad(board_tone, uv, dx, dy).rgb, LUMA) / BOARD_MEAN;
+		ALBEDO = COLOR.rgb * clamp(1.0 + 0.75 * (tone - 1.0), 0.62, 1.22);
+		bump = textureGrad(board_normal, uv, dx, dy).rgb * 2.0 - 1.0;
+		bumped = true;
+		ROUGHNESS = local_normal.y > 0.9 ? 0.46 : 0.70;
+	} else if (surface_detail && surface_kind == 5) {
+		// Anodised sash, painted steel, a PVC gutter: smooth, with a soft highlight.
+		ROUGHNESS = 0.40;
+	} else if (surface_detail && surface_kind == 6) {
+		// Wallpaper, ceiling board, a painted soffit: nearly flat, never glossy.
+		vec2 grain_uv = plane / render_grain_metres;
+		bump = textureGrad(render_grain_normal, grain_uv, plane_dx / render_grain_metres, plane_dy / render_grain_metres).rgb * 2.0 - 1.0;
+		bump.xy *= 0.6;
+		bumped = true;
+		ROUGHNESS = 0.93;
+	}
+	if (bumped) {
+		vec3 bent = normalize(across * bump.x + rise * bump.y + local_normal * max(bump.z, 0.05));
+		NORMAL = normalize((VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * bent, 0.0)).xyz);
 	}
 }

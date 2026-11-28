@@ -131,11 +131,38 @@ const COLOURS := {
 	"gutter": Color(0.30, 0.29, 0.28),
 }
 
+## What each named colour is MADE of, for the shared shell material (map1_garden_wall.gdshader):
+## 1 render, 2 roof, 3 wood, 4 concrete, 5 frame or gutter, 6 an indoor finish. 0 is anything
+## nobody has named, and is drawn as the plain colour it always was.
+const SURFACE_KINDS := {
+	"outer_wall": 1, "outer_wall_upper": 1, "gable_wall": 1,
+	"roof": 2,
+	"floor": 3, "timber": 3, "door": 3, "front_door": 3,
+	"concrete": 4, "tataki": 4,
+	"frame": 5, "gutter": 5,
+	"inner_wall": 6, "ceiling": 6, "soffit": 6,
+}
+
 static var _door_materials: Dictionary = {}
 ## The fonts a sign's words are cut from: the first one this computer has (sign_shape()).
 const SIGN_FONTS: Array[String] = ["Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "IPAGothic", "TakaoGothic"]
 static var _sign_font: SystemFont
 static var _sign_shapes: Dictionary = {}
+
+
+## `colour` marked as a surface of `kind` (SURFACE_KINDS). The mark rides in the alpha of the
+## vertex colour, which nothing else on an ordinary face uses: (255 - 4 * kind) / 255, so every
+## kind stays above the 0.9 that a marked garden wall and a nameplate sit below.
+static func surface(colour: Color, kind: int) -> Color:
+	return Color(colour.r, colour.g, colour.b, (255.0 - 4.0 * float(clampi(kind, 0, 6)) + 0.5) / 255.0 if kind > 0 else 1.0)
+
+
+## Marks every named colour in `colours` that nobody has marked yet. A colour already marked is
+## left alone, so a caller may say a wall is boards (kind 3) before the kit calls it render.
+static func tag_surfaces(colours: Dictionary) -> void:
+	for key: String in SURFACE_KINDS:
+		if colours.has(key) and colours[key] is Color and is_equal_approx((colours[key] as Color).a, 1.0):
+			colours[key] = surface(colours[key], int(SURFACE_KINDS[key]))
 
 
 static func build(spec: Dictionary, visuals: bool = true) -> Node3D:
@@ -169,6 +196,7 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 	var paint: Dictionary = COLOURS.duplicate()
 	if spec.has("colours"): paint.merge(spec.colours, true)
 	if not paint.has("gable_wall"): paint["gable_wall"] = paint.get("outer_wall_upper", paint.outer_wall)
+	tag_surfaces(paint)
 	var body: StaticBody3D = null
 	if not look_only:
 		body = StaticBody3D.new()
@@ -373,7 +401,11 @@ static func _build(spec: Dictionary, visuals: bool, look_only: bool) -> Node3D:
 		door.visuals = visuals
 		house.add_child(door)
 		door.configure(Vector3(DOOR_WIDTH, DOOR_HEIGHT - 0.012, DOOR_LEAF), _door_material(leaf_colour), locked, str(entry.name))
-		door.title = "front door" if bool(entry.get("front", false)) else "door"
+		# The leaf that opens is drawn by the same material as the closed leaf in the far-off
+		# house's one mesh, so its boards do not change when one stands in for the other.
+		var leaf_mesh := door.leaf.get_node_or_null("Leaf") as MeshInstance3D
+		if leaf_mesh != null and leaf_mesh.mesh is ArrayMesh: (leaf_mesh.mesh as ArrayMesh).surface_set_material(0, GARDEN_WALL_MATERIAL)
+		door.title ="front door" if bool(entry.get("front", false)) else "door"
 		door.allow_inside_unlock = locked
 		home.doors[str(entry.name)] = door
 

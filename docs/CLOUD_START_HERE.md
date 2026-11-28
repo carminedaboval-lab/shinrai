@@ -108,6 +108,18 @@ Full detail is in [LOADING_AND_MENUS.md](LOADING_AND_MENUS.md) under "Guardrails
 - `tests/map1_world_capture.gd` takes Map 1's named views. Two switches worth knowing: `--matte` builds the streets with the reflective surfaces off and writes `_matte` pictures, for a same-camera before; `--aim=tx,tz,ex,ez[,eye[,target]]` takes one picture of any point from any other and writes `look_aim<N>.jpg`, so checking a building that has no named view costs an argument rather than an edit.
 - Finished comparison sheets for the owner go in `reports/`.
 
+## The look pass (started 2026-11-28, uncommitted)
+
+The owner resumed work on 2026-11-28 (the 18 November pause is over) and set the direction: **the game must have a photorealistic feel; the bodycam view tuned together with sound is what sells it; and the graphics themselves must get better** ("house look fake windows look fake streets look fake lights look fake"). He also wants far things made cheaper so the game stays fluid. This outranks further single-prop detail.
+
+Order of work: **1 lighting, 2 surfaces, 3 distance cost (LOD), 4 the camera, 5 sound**, then detail where the player looks.
+
+- **Lighting: first pass done** in `scripts/map1/map1_blockout.gd` (`_build_photo_sky`, switches `photo_light`, `bounce_light`, `camera_exposure`). Warm lower sun, 4-split shadows over 180 m on an 8192 map with the high filter, a scattering sky, AgX tone mapping, SDFGI bounce light, light bloom, air, and the camera's own exposure. A 0.5 degree sun disc was tried and removed: it saw-toothed eave shadows.
+- **Cost, measured** with `MAP1_VIEW_COST` lines now printed by `tests/map1_world_capture.gd` (hidden 1600x900 window, GPU ms per frame): old lighting 5.0-5.9, new 7.8-9.0; bounce light is about 1.3 of that. `--old-light`, `--no-bounce` and `--fixed-exposure` give the same cameras without each part.
+- Before and after pictures, same cameras: `reports/look_pass/before` and `reports/look_pass/light3`.
+- **What still looks fake after it, in order of how much it matters:** no surface in the city has a texture (render, block, asphalt and timber are flat colour, so every wall reads as a diagram however good the light); windows are one flat tint with nothing behind or in them; unbuilt neighbours are plain boxes; there are no clouds; nothing is worn or wet.
+- **Next: surfaces.** Textures the project already owns (`assets/shinrai/near_city/textures/plastered_wall_03_*`, `concrete_tile_facade`, `exterior_wall_cladding`, the yakitori plaster and concrete sets) through a world-space (triplanar) shader on the house shell, which has no UVs. The shell is one mesh shared by the LOOK/FULL promotion that must stay `SAME_PICTURE`, so the shader has to read what a triangle is from its vertex data (see the materials section below).
+
 ## What the city is made of (materials)
 
 Until 2026-11-18 **every surface in Map 1 answered light the same way.** There were 15 `roughness` assignments across `scripts/map1`, 13 of them between 0.83 and 0.95, and exactly two `metallic` assignments in the whole city, both the one traffic mirror. Seven files declared a metal colour — `GALVANISED`, `PORCELAIN` and `IRON` in the street, five separate `STEEL`s, a `BRASS`, an `ENAMEL` — and not one had a metal material. Colour was being used to record what a thing is made of and the renderer was never told.

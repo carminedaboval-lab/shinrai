@@ -1,8 +1,15 @@
-[gd_resource type="ShaderMaterial" load_steps=4 format=3]
+[gd_resource type="ShaderMaterial" load_steps=11 format=3]
 
 [ext_resource type="Shader" path="res://scripts/map1/map1_garden_wall.gdshader" id="1_shader"]
 [ext_resource type="Texture2D" path="res://assets/procedural_textures/concrete_detail.png" id="2_detail"]
 [ext_resource type="Texture2D" path="res://assets/procedural_textures/nameplate_coverage_r8.res" id="3_names"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/white_stucco_diff.jpg" id="4_grain"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/white_stucco_nor.jpg" id="5_grain_nor"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/plastered_wall_03_diff.jpg" id="6_weather"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/plastered_wall_03_nor.jpg" id="7_weather_nor"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/plastered_wall_03_rough.jpg" id="8_weather_rough"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/japanese_cedar_planks_diff.jpg" id="9_board"]
+[ext_resource type="Texture2D" path="res://assets/shinrai/near_city/textures/japanese_cedar_planks_nor.jpg" id="10_board_nor"]
 
 [resource]
 shader = ExtResource("1_shader")
@@ -15,3 +22,11 @@ shader_parameter/stone_2 = Vector3(0.73725490196078436, 0.69803921568627447, 0.6
 shader_parameter/ink_0 = Vector3(0.098039215686274508, 0.098039215686274508, 0.10980392156862745)
 shader_parameter/ink_1 = Vector3(0.8784313725490196, 0.8666666666666667, 0.83921568627450982)
 shader_parameter/ink_2 = Vector3(0.098039215686274508, 0.098039215686274508, 0.10980392156862745)
+shader_parameter/surface_detail = true
+shader_parameter/render_grain = ExtResource("4_grain")
+shader_parameter/render_grain_normal = ExtResource("5_grain_nor")
+shader_parameter/weather_tone = ExtResource("6_weather")
+shader_parameter/weather_normal = ExtResource("7_weather_nor")
+shader_parameter/weather_rough = ExtResource("8_weather_rough")
+shader_parameter/board_tone = ExtResource("9_board")
+shader_parameter/board_normal = ExtResource("10_board_nor")

@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## Map 1 grey blockout: the whole 5 km² plan at true size, to walk and fly through.
 ## It is a layout test, not art. Everything comes from two generated files
 ## (tools/map_plan/build_map1_blockout.py, from data/map1/map1_plan.json):
@@ -231,7 +231,107 @@ func _material(colour: Color, rough := 0.9) -> StandardMaterial3D:
 	return material
 
 
+## Look pass, lighting (owner, 2026-11-28: "house look fake windows look fake streets look fake
+## lights look fake"; the target is the feel of real footage). The old rig lit the city like a
+## diagram: a white sun, a two-colour sky, no bounce light, shadows spread over 420 m so their
+## edges dithered, and almost no air. Each switch below can be turned off for a same-camera before.
+var photo_light := true
+## Bounce light (SDFGI): sunlit ground lights the wall above it, alleys and eaves go properly dark.
+var bounce_light := true
+## The camera's own exposure: it settles to what it is looking at, as a real one does.
+var camera_exposure := true
+## The ground drawn with a real surface (grass, worn hard standing) instead of flat colour.
+var ground_surface := true
+
+
+func _build_photo_sky() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	# Mid-morning: lower than before, so shadows are long enough to model the street.
+	sun.rotation_degrees = Vector3(-36, -38, 0)
+	sun.light_color = Color(1.0, 0.953, 0.875)
+	sun.light_energy = 1.55
+	# (A sun disc of 0.5 degrees was tried for contact-hardening shadows: at this filter quality
+	# it drew eave shadows with a saw-toothed edge, seen at the front-door view. Plain filtered
+	# shadows on a larger map are clean.)
+	sun.light_angular_distance = 0.0
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
+	# 180 m instead of 420: the same shadow map over under a fifth of the area.
+	sun.directional_shadow_max_distance = 180.0
+	sun.directional_shadow_fade_start = 0.86
+	sun.shadow_blur = 1.4
+	add_child(sun)
+	RenderingServer.directional_shadow_atlas_set_size(8192, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	# A scattering sky: its colour comes from the sun's height, so sky, haze and light agree.
+	var sky_material := PhysicalSkyMaterial.new()
+	sky_material.rayleigh_coefficient = 2.0
+	sky_material.mie_coefficient = 0.006
+	sky_material.mie_eccentricity = 0.8
+	sky_material.turbidity = 5.0
+	sky_material.ground_color = Color(0.33, 0.32, 0.30)
+	sky_material.energy_multiplier = 1.15
+	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# AgX rolls bright sunlit render off the way film does, instead of clipping it to flat white.
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_exposure = 1.0
+	environment.ssao_enabled = true
+	environment.ssao_radius = 1.2
+	environment.ssao_intensity = 2.2
+	environment.ssao_power = 1.6
+	environment.ssao_detail = 0.6
+	environment.ssr_enabled = false
+	if bounce_light:
+		environment.sdfgi_enabled = true
+		environment.sdfgi_cascades = 4
+		environment.sdfgi_min_cell_size = 0.4
+		environment.sdfgi_use_occlusion = true
+		environment.sdfgi_read_sky_light = true
+		environment.sdfgi_bounce_feedback = 0.6
+		environment.sdfgi_energy = 1.7
+		environment.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+	# A faint bloom on what is genuinely bright (sky through a gap, a lamp, sun on white render).
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.28
+	environment.glow_bloom = 0.04
+	environment.glow_hdr_threshold = 1.1
+	# Air: distance takes on the sky's colour, and the haze brightens towards the sun.
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.70, 0.76, 0.82)
+	environment.fog_density = 0.00008
+	environment.fog_aerial_perspective = 0.3
+	environment.fog_sun_scatter = 0.08
+	environment.fog_sky_affect = 0.0
+	environment.adjustment_enabled = true
+	environment.adjustment_contrast = 1.04
+	environment.adjustment_saturation = 0.94
+	var world_environment := WorldEnvironment.new()
+	world_environment.name = "Sky"
+	world_environment.environment = environment
+	if camera_exposure:
+		var attributes := CameraAttributesPractical.new()
+		attributes.auto_exposure_enabled = true
+		attributes.auto_exposure_scale = 0.38
+		attributes.auto_exposure_speed = 0.8
+		attributes.auto_exposure_min_sensitivity = 60.0
+		attributes.auto_exposure_max_sensitivity = 1200.0
+		world_environment.camera_attributes = attributes
+	add_child(world_environment)
+
+
 func _build_sky() -> void:
+	if photo_light:
+		_build_photo_sky()
+		return
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-42, -38, 0)
@@ -411,6 +511,23 @@ func _build_ground() -> void:
 	if image != null:
 		image.generate_mipmaps()
 		material.set_shader_parameter("ground_map", ImageTexture.create_from_image(image))
+	# A surface for the flat colours (map1_ground.gdshader says what and why). Photographs the
+	# project already owns; if one is missing the ground stays the flat picture.
+	if ground_surface:
+		var maps := {
+			"mineral_tone": "res://assets/shinrai/near_city/textures/plastered_wall_03_diff.jpg",
+			"mineral_normal": "res://assets/shinrai/near_city/textures/plastered_wall_03_nor.jpg",
+			"mineral_rough": "res://assets/shinrai/near_city/textures/plastered_wall_03_rough.jpg",
+			"grass_colour": "res://assets/shinrai/parks/midori_park/materials/vostok_environment_20261028/leafy_grass/leafy_grass_diff_2k.jpg",
+			"grass_normal": "res://assets/shinrai/parks/midori_park/materials/vostok_environment_20261028/leafy_grass/leafy_grass_nor_gl_1k.jpg",
+		}
+		var found := true
+		for key: String in maps:
+			if not ResourceLoader.exists(maps[key]):
+				found = false
+				break
+			material.set_shader_parameter(key, load(maps[key]))
+		material.set_shader_parameter("ground_detail", found)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
 	ground.mesh = plane
