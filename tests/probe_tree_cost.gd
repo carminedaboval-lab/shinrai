@@ -2,7 +2,7 @@ extends SceneTree
 ## What a street tree costs, measured off the meshes themselves:
 ##   godot --headless --path . --script res://tests/probe_tree_cost.gd
 ##
-## There are 9,776 of them in Map 1 and they are drawn as two MultiMeshes, so the per-tree
+## There are 9,776 of them in Map 1 and they are drawn as MultiMeshes (two a 200 m cell since 2026-11-28), so the per-tree
 ## triangle count is multiplied by ten thousand and the whole map's tree budget turns on it.
 ## The old crown was an 8x5 sphere and the old trunk a 6-sided cylinder. Counted here rather
 ## than worked out on paper, because a number worked out on paper is a number nobody measured.
@@ -41,7 +41,7 @@ func _run() -> void:
 		_faces(was_crown), _faces(was_trunk), before, before * trees, trees])
 	print("TREE_INFO after:  crown %d + trunk %d = %d triangles a tree, %d across %d trees" % [
 		_faces(crown), _faces(trunk), each, each * trees, trees])
-	print("TREE_INFO difference: %+d a tree, %+d in the map; still two MultiMeshes, so still two draw calls" % [
+	print("TREE_INFO difference: %+d a tree, %+d in the map; the count of draw calls does not turn on it (two a tree cell since 2026-11-28, map1_blockout.gd TREE_CELL)" % [
 		each - before, (each - before) * trees])
 	# Which way the faces point. A tree built inside out looks almost right in a street shot —
 	# you see the far side of the trunk through the near side and at 1600x900 it reads as shading

@@ -58,6 +58,11 @@ func _run() -> void:
 		map.box_surface = false
 	# (--plain-boxes: only the stand-in buildings flat again, the rest of the surfaces kept.)
 	if "--plain-boxes" in OS.get_cmdline_user_args(): map.box_surface = false
+	# (--one-piece: the ground and the trees each one map-sized object again, as before the
+	# distance-cost step, for a same-camera before and a same-picture check.)
+	if "--one-piece" in OS.get_cmdline_user_args():
+		map.ground_tiles = false
+		map.tree_cells = false
 	# (--no-clouds: the clear sky as it was before the cloud layer.)
 	if "--no-clouds" in OS.get_cmdline_user_args(): map.sky_clouds = false
 	if "--no-bounce" in OS.get_cmdline_user_args(): map.bounce_light = false
@@ -421,6 +426,19 @@ func _shot(view: String, eye: Vector3, target: Vector3, fov: float, indoors: boo
 		waited += 1
 	for i: int in 150: await process_frame
 	# What this view costs to draw, averaged over 40 frames (GPU and CPU render time, ms).
+	var cost: Array = await _cost()
+	print("MAP1_VIEW_COST %s gpu_ms=%.2f cpu_ms=%.2f draws=%d prims=%d" % [view, cost[0], cost[1], cost[2], cost[3]])
+	var image := root.get_texture().get_image()
+	# A before picture must not overwrite the after one, or the comparison is a picture of itself.
+	var suffix := "_matte" if "--matte" in OS.get_cmdline_user_args() else ""
+	var path := ProjectSettings.globalize_path("res://%s/look_%s%s.jpg" % [OUT, view, suffix])
+	image.save_jpg(path, 0.9)
+	print("MAP1_WORLD_CAPTURE %s  outsides=%d full=%d black_frames=%d" % [path, world.count(World.Level.LOOK), world.count(World.Level.FULL), waited])
+	if "--levers" in OS.get_cmdline_user_args(): await _levers(view, cost)
+
+
+## [GPU ms, CPU ms, draw calls, triangles] for the picture as it stands, averaged over 40 frames.
+func _cost() -> Array:
 	var rid := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	var gpu := 0.0
@@ -429,13 +447,63 @@ func _shot(view: String, eye: Vector3, target: Vector3, fov: float, indoors: boo
 		await RenderingServer.frame_post_draw
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
 		cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
-	print("MAP1_VIEW_COST %s gpu_ms=%.2f cpu_ms=%.2f draws=%d" % [view, gpu / 40.0, cpu / 40.0, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))])
-	var image := root.get_texture().get_image()
-	# A before picture must not overwrite the after one, or the comparison is a picture of itself.
-	var suffix := "_matte" if "--matte" in OS.get_cmdline_user_args() else ""
-	var path := ProjectSettings.globalize_path("res://%s/look_%s%s.jpg" % [OUT, view, suffix])
-	image.save_jpg(path, 0.9)
-	print("MAP1_WORLD_CAPTURE %s  outsides=%d full=%d black_frames=%d" % [path, world.count(World.Level.LOOK), world.count(World.Level.FULL), waited])
+	return [gpu / 40.0, cpu / 40.0,
+		int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))]
+
+
+## --levers: where this view's time goes. One thing at a time is switched off (or made
+## smaller), the view is measured again, and the thing is put back: the difference from the
+## line before it is what that thing costs here. Nothing is saved; the picture is already taken.
+func _levers(view: String, base: Array) -> void:
+	var sun := map.get_node_or_null("Sun") as DirectionalLight3D
+	var sky := map.get_node_or_null("Sky") as WorldEnvironment
+	if sun == null or sky == null: return
+	var env := sky.environment
+	var box_nodes: Array[Node3D] = []
+	var tree_nodes: Array[Node3D] = []
+	for child: Node in map.get_children():
+		if child is Node3D and str(child.name).begins_with("Boxes_"): box_nodes.append(child)
+		if child is Node3D and str(child.name).begins_with("Tree"): tree_nodes.append(child)
+	var reach := sun.directional_shadow_max_distance
+	var msaa := root.msaa_3d
+	# [what it is called, what it is, then: the thing, its property, the value off, the value on]
+	var levers: Array = [
+		["sun shadows off", "set", sun, "shadow_enabled", false, true],
+		["shadow reach 90 m (was %d)" % int(reach), "set", sun, "directional_shadow_max_distance", 90.0, reach],
+		["shadow map 4096 (was 8192)", "atlas", 4096, 8192],
+		["bounce light off", "set", env, "sdfgi_enabled", false, env.sdfgi_enabled],
+		["contact shading off", "set", env, "ssao_enabled", false, env.ssao_enabled],
+		["bloom off", "set", env, "glow_enabled", false, env.glow_enabled],
+		["air off", "set", env, "fog_enabled", false, env.fog_enabled],
+		["MSAA off (was %d)" % int(msaa), "set", root, "msaa_3d", Viewport.MSAA_DISABLED, msaa],
+		["houses hidden", "set", world, "visible", false, true],
+		["stand-in boxes hidden", "nodes", box_nodes],
+		["trees hidden", "nodes", tree_nodes],
+		["street edges hidden", "nodes", map.street_edges],
+	]
+	print("MAP1_LEVER %s %-30s gpu_ms=%.2f cpu_ms=%.2f draws=%d prims=%d" % [view, "as it is", base[0], base[1], base[2], base[3]])
+	for lever: Array in levers:
+		_lever(lever, true)
+		for i: int in 30: await process_frame
+		var now: Array = await _cost()
+		print("MAP1_LEVER %s %-30s gpu_ms=%.2f cpu_ms=%.2f draws=%d prims=%d  saves_gpu=%.2f" % [view, lever[0], now[0], now[1], now[2], now[3], float(base[0]) - float(now[0])])
+		_lever(lever, false)
+		for i: int in 20: await process_frame
+	var again: Array = await _cost()
+	print("MAP1_LEVER %s %-30s gpu_ms=%.2f cpu_ms=%.2f draws=%d prims=%d" % [view, "as it is, again", again[0], again[1], again[2], again[3]])
+
+
+## Pulls one lever of _levers (pulled = the thing off or smaller), or puts it back.
+func _lever(lever: Array, pulled: bool) -> void:
+	match str(lever[1]):
+		"set":
+			(lever[2] as Object).set(str(lever[3]), lever[4] if pulled else lever[5])
+		"atlas":
+			RenderingServer.directional_shadow_atlas_set_size(int(lever[2]) if pulled else int(lever[3]), true)
+		"nodes":
+			for node: Variant in lever[2]:
+				if node is Node3D and is_instance_valid(node): (node as Node3D).visible = not pulled
 
 
 ## The makeable house nearest a point that the test accepts, or -1.

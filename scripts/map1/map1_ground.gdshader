@@ -39,8 +39,22 @@ float height_at(ivec2 point) {
 	return texelFetch(height_map, clamp(point, ivec2(0), ivec2(grid) - ivec2(1)), 0).r;
 }
 
+// Distance cost, 2026-11-28: the ground was one 1.6-million-triangle sheet, so the whole map was
+// drawn every frame and again into each of the sun's four shadow maps, wherever the camera
+// looked. It is now laid as tiles (map1_blockout.gd, ground_tiles), each of which the engine
+// can leave out when it is out of view or out of a shadow map's reach. A tile says which
+// stretch of the grid it is: its first point and how many squares it spans. Left at zero, the
+// mesh is the whole sheet, exactly as before.
+instance uniform vec2 tile_from = vec2(0.0, 0.0);
+instance uniform vec2 tile_quads = vec2(0.0, 0.0);
+
 void vertex() {
 	ivec2 point = ivec2(round(UV * (grid - vec2(1.0))));
+	if (tile_quads.x > 0.5) {
+		point = ivec2(round(tile_from + UV * tile_quads));
+		// The ground picture is read by the whole map's coordinates, not the tile's own.
+		UV = vec2(point) / (grid - vec2(1.0));
+	}
 	VERTEX.y = height_at(point);
 	NORMAL = normalize(vec3(
 		height_at(point - ivec2(1, 0)) - height_at(point + ivec2(1, 0)),

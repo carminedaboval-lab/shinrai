@@ -242,6 +242,25 @@ var bounce_light := true
 var camera_exposure := true
 ## The ground drawn with a real surface (grass, worn hard standing) instead of flat colour.
 var ground_surface := true
+## Distance cost (look pass step 3, 2026-11-28). Measured with the capture's --levers: a street
+## view drew 14 to 16 million triangles a frame, 12 million of them into the sun's shadow maps,
+## because the ground (1.6 million triangles) and the 9,776 trees were each one object the size
+## of the map: never out of view, never out of a shadow map's reach, drawn five times a frame.
+## Both are now cut into pieces the engine can leave out: every triangle is where it was, in the
+## colour it was. Measured back to back (capture, --one-piece against none): 15.7 million
+## triangles a frame down to 3.1, and 8.4 / 8.9 / 8.8 / 9.3 ms of GPU down to 5.8 / 6.2 / 6.7 / 7.3
+## over the four street views, for 66 to 145 more draw calls.
+## One thing in the picture does change, for the better: the sun's shadow maps no longer have
+## to span the whole map's depth, so they are finer. A room seen through a sunlit window now
+## shows a lit band low down (sun reaching the floor, as far as the pictures tell) where the
+## coarse map left the whole room dark, and a few eave shadow edges move by a pixel. Either
+## switch off puts the single object back.
+var ground_tiles := true
+## How many 2.5 m squares a ground tile spans each way (82 x 61 is 205 m x 152.5 m).
+const GROUND_TILE := Vector2i(82, 61)
+var tree_cells := true
+## Trees are drawn in square cells of this many metres.
+const TREE_CELL := 200.0
 ## Cloud in the scattering sky (map1_sky.gdshader says what and why). Off, the sky is the
 ## engine's own clear one, exactly as it was.
 var sky_clouds := true
@@ -584,11 +603,45 @@ func _build_ground() -> void:
 				break
 			material.set_shader_parameter(key, load(maps[key]))
 		material.set_shader_parameter("ground_detail", found)
-	var ground := MeshInstance3D.new()
+	var ground_at := Vector3(frame.position.x + plane.size.x * 0.5, 0.0, frame.position.y + plane.size.y * 0.5)
+	var ground: Node3D
+	if ground_tiles and height_columns > GROUND_TILE.x and height_rows > GROUND_TILE.y:
+		# Tiles of the same grid, sharing the one material. Each is told which stretch of the
+		# grid it is (map1_ground.gdshader), so every point gets the height and the picture
+		# it had in the single sheet, and neighbours meet on identical points.
+		ground = Node3D.new()
+		var tile_meshes: Dictionary = {}
+		var z0 := 0
+		while z0 < height_rows - 1:
+			var deep := mini(GROUND_TILE.y, height_rows - 1 - z0)
+			var x0 := 0
+			while x0 < height_columns - 1:
+				var wide_squares := mini(GROUND_TILE.x, height_columns - 1 - x0)
+				var span := Vector2i(wide_squares, deep)
+				if not tile_meshes.has(span):
+					var tile_mesh := PlaneMesh.new()
+					tile_mesh.size = Vector2(span.x * height_cell, span.y * height_cell)
+					tile_mesh.subdivide_width = span.x - 1
+					tile_mesh.subdivide_depth = span.y - 1
+					tile_mesh.custom_aabb = AABB(Vector3(-tile_mesh.size.x * 0.5, -10.0, -tile_mesh.size.y * 0.5), Vector3(tile_mesh.size.x, 200.0, tile_mesh.size.y))
+					tile_meshes[span] = tile_mesh
+				var tile := MeshInstance3D.new()
+				tile.name = "GroundTile_%d_%d" % [x0, z0]
+				tile.mesh = tile_meshes[span]
+				tile.material_override = material
+				tile.set_instance_shader_parameter("tile_from", Vector2(x0, z0))
+				tile.set_instance_shader_parameter("tile_quads", Vector2(span))
+				tile.position = Vector3((x0 + span.x * 0.5) * height_cell - plane.size.x * 0.5, 0.0, (z0 + span.y * 0.5) * height_cell - plane.size.y * 0.5)
+				ground.add_child(tile)
+				x0 += wide_squares
+			z0 += deep
+	else:
+		var sheet := MeshInstance3D.new()
+		sheet.mesh = plane
+		sheet.material_override = material
+		ground = sheet
 	ground.name = "Ground"
-	ground.mesh = plane
-	ground.material_override = material
-	ground.position = Vector3(frame.position.x + plane.size.x * 0.5, 0.0, frame.position.y + plane.size.y * 0.5)
+	ground.position = ground_at
 	add_child(ground)
 	var body := StaticBody3D.new()
 	body.name = "GroundBody"
@@ -1573,6 +1626,9 @@ func _build_trees() -> void:
 	crowns.use_colors = true
 	crowns.mesh = crown_mesh
 	crowns.instance_count = list.size()
+	var trunk_poses: Array[Transform3D] = []
+	var crown_poses: Array[Transform3D] = []
+	var crown_colours: PackedColorArray = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261113
 	for i: int in list.size():
@@ -1582,11 +1638,15 @@ func _build_trees() -> void:
 		var turn := Basis(Vector3.UP, rng.randf() * TAU)
 		var source_pose := Transform3D(turn * Basis.from_scale(Vector3(scale, scale, scale)), at)
 		tree_source_poses.append(source_pose)
-		trunks.set_instance_transform(i, Transform3D(source_pose.basis, at + Vector3.UP * 1.6 * scale))
+		var trunk_pose := Transform3D(source_pose.basis, at + Vector3.UP * 1.6 * scale)
+		trunk_poses.append(trunk_pose)
+		trunks.set_instance_transform(i, trunk_pose)
 		var squash := Vector3(scale * rng.randf_range(0.85, 1.2), scale * rng.randf_range(0.85, 1.25), scale * rng.randf_range(0.85, 1.2))
 		# The crown is 4.2 m tall now rather than 6.4, so it sits lower to keep its underside
 		# overlapping the trunk's top by about the same amount as before.
-		crowns.set_instance_transform(i, Transform3D(turn * Basis.from_scale(squash), at + Vector3.UP * (3.0 * scale + 1.5 * squash.y)))
+		var crown_pose := Transform3D(turn * Basis.from_scale(squash), at + Vector3.UP * (3.0 * scale + 1.5 * squash.y))
+		crown_poses.append(crown_pose)
+		crowns.set_instance_transform(i, crown_pose)
 		# Every crown was one muted olive within 0.035 of its neighbour, which at nine thousand
 		# instances reads as a plantation of one clone. A real run of trees varies in how deep
 		# the green is and in how warm it is — a sycamore beside a zelkova beside something
@@ -1599,21 +1659,69 @@ func _build_trees() -> void:
 		# of the whole map's poses, smuggled in by a colour change. (Codex, 2026-11-16.)
 		var light := rng.randf_range(0.78, 1.28)
 		var warm := lerpf(-0.035, 0.055, _tree_wobble(i, 7) + 0.5)
-		crowns.set_instance_color(i, Color((0.27 + warm) * light, 0.33 * light, (0.20 - warm * 0.6) * light))
-	var trunk_instance := MultiMeshInstance3D.new()
-	trunk_instance.name = "TreeTrunks"
-	trunk_instance.multimesh = trunks
-	trunk_instance.material_override = _material(Color(0.25, 0.20, 0.16))
-	add_child(trunk_instance)
+		var crown_colour := Color((0.27 + warm) * light, 0.33 * light, (0.20 - warm * 0.6) * light)
+		crown_colours.append(crown_colour)
+		crowns.set_instance_color(i, crown_colour)
+	var trunk_material := _material(Color(0.25, 0.20, 0.16))
 	var crown_material := _material(Color.WHITE, 1.0)
 	crown_material.vertex_color_use_as_albedo = true
-	var crown_instance := MultiMeshInstance3D.new()
-	crown_instance.name = "TreeCrowns"
-	crown_instance.multimesh = crowns
-	crown_instance.material_override = crown_material
-	add_child(crown_instance)
+	if not tree_cells:
+		var trunk_instance := MultiMeshInstance3D.new()
+		trunk_instance.name = "TreeTrunks"
+		trunk_instance.multimesh = trunks
+		trunk_instance.material_override = trunk_material
+		add_child(trunk_instance)
+		var crown_instance := MultiMeshInstance3D.new()
+		crown_instance.name = "TreeCrowns"
+		crown_instance.multimesh = crowns
+		crown_instance.material_override = crown_material
+		add_child(crown_instance)
 	# Existing Midori models replace only the bounded shop-row IDs; other poses remain native.
 	reused_tree_report = OriginalStreetTrees.install(self, list, tree_source_poses, trunks, crowns)
+	if tree_cells:
+		# The same trees, each with the pose and colour it was given above, drawn a cell at a
+		# time so the engine can leave out the cells that are out of view or out of a shadow
+		# map's reach. The two whole-map MultiMeshes above still exist for the adapter, which
+		# counts them and marks the rows it took over; they are not drawn. A row it took over
+		# is left out here, as it was hidden there.
+		var taken: Dictionary = {}
+		for record: Dictionary in (reused_tree_report.get("trees", []) as Array):
+			taken[int(record.get("id", -1))] = true
+		var cells: Dictionary = {}
+		for i: int in list.size():
+			if taken.has(i): continue
+			var at := tree_source_poses[i].origin
+			var key := Vector2i(floori(at.x / TREE_CELL), floori(at.z / TREE_CELL))
+			# (A plain Array: a packed one taken out of a Dictionary is a copy, and filling the
+			# copy left every cell empty and the city without its trees.)
+			if not cells.has(key): cells[key] = []
+			(cells[key] as Array).append(i)
+		for key: Vector2i in cells:
+			var rows: Array = cells[key]
+			var cell_trunks := MultiMesh.new()
+			cell_trunks.transform_format = MultiMesh.TRANSFORM_3D
+			cell_trunks.mesh = trunk_mesh
+			cell_trunks.instance_count = rows.size()
+			var cell_crowns := MultiMesh.new()
+			cell_crowns.transform_format = MultiMesh.TRANSFORM_3D
+			cell_crowns.use_colors = true
+			cell_crowns.mesh = crown_mesh
+			cell_crowns.instance_count = rows.size()
+			for n: int in rows.size():
+				var row := int(rows[n])
+				cell_trunks.set_instance_transform(n, trunk_poses[row])
+				cell_crowns.set_instance_transform(n, crown_poses[row])
+				cell_crowns.set_instance_color(n, crown_colours[row])
+			var cell_trunk_instance := MultiMeshInstance3D.new()
+			cell_trunk_instance.name = "TreeTrunks_%d_%d" % [key.x, key.y]
+			cell_trunk_instance.multimesh = cell_trunks
+			cell_trunk_instance.material_override = trunk_material
+			add_child(cell_trunk_instance)
+			var cell_crown_instance := MultiMeshInstance3D.new()
+			cell_crown_instance.name = "TreeCrowns_%d_%d" % [key.x, key.y]
+			cell_crown_instance.multimesh = cell_crowns
+			cell_crown_instance.material_override = crown_material
+			add_child(cell_crown_instance)
 	if tree_trunk_colliders: _tree_colliders(list)
 
 
