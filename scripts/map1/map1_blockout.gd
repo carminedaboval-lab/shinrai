@@ -242,6 +242,10 @@ var bounce_light := true
 var camera_exposure := true
 ## The ground drawn with a real surface (grass, worn hard standing) instead of flat colour.
 var ground_surface := true
+## Cloud in the scattering sky (map1_sky.gdshader says what and why). Off, the sky is the
+## engine's own clear one, exactly as it was.
+var sky_clouds := true
+const SKY_SHADER := "res://scripts/map1/map1_sky.gdshader"
 ## The stand-in buildings drawn with a real wall surface instead of flat colour
 ## (map1_box_wall.gdshader says what and why). Off, every box is the flat colour it was.
 var box_surface := true
@@ -315,6 +319,20 @@ func _build_photo_sky() -> void:
 	sky_material.ground_color = Color(0.33, 0.32, 0.30)
 	sky_material.energy_multiplier = 1.15
 	sky.sky_material = sky_material
+	if sky_clouds and ResourceLoader.exists(SKY_SHADER):
+		# The same sky with cloud in it: every figure above is handed over unchanged.
+		var cloudy := ShaderMaterial.new()
+		cloudy.shader = load(SKY_SHADER)
+		cloudy.set_shader_parameter("rayleigh", sky_material.rayleigh_coefficient)
+		cloudy.set_shader_parameter("rayleigh_color", sky_material.rayleigh_color)
+		cloudy.set_shader_parameter("mie", sky_material.mie_coefficient)
+		cloudy.set_shader_parameter("mie_eccentricity", sky_material.mie_eccentricity)
+		cloudy.set_shader_parameter("mie_color", sky_material.mie_color)
+		cloudy.set_shader_parameter("turbidity", sky_material.turbidity)
+		cloudy.set_shader_parameter("sun_disk_scale", sky_material.sun_disk_scale)
+		cloudy.set_shader_parameter("ground_color", sky_material.ground_color)
+		cloudy.set_shader_parameter("exposure", sky_material.energy_multiplier)
+		sky.sky_material = cloudy
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
