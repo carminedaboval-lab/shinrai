@@ -63,6 +63,10 @@ func _run() -> void:
 	if "--one-piece" in OS.get_cmdline_user_args():
 		map.ground_tiles = false
 		map.tree_cells = false
+	# (--facades: windows, street doors and roof edges on the buildings nobody can go into,
+	# which are off in the map until they have been looked at. --no-facades for when they are on.)
+	if "--facades" in OS.get_cmdline_user_args(): map.facades = true
+	if "--no-facades" in OS.get_cmdline_user_args(): map.facades = false
 	# (--no-clouds: the clear sky as it was before the cloud layer.)
 	if "--no-clouds" in OS.get_cmdline_user_args(): map.sky_clouds = false
 	if "--no-bounce" in OS.get_cmdline_user_args(): map.bounce_light = false

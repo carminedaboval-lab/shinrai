@@ -26,6 +26,7 @@ const StreetShrine := preload("res://scripts/map1/map1_street_shrine.gd")
 const CurveMirrors := preload("res://scripts/map1/map1_curve_mirrors.gd")
 var curve_mirrors: Node3D
 const Street := preload("res://scripts/map1/map1_street.gd")
+const Facades := preload("res://scripts/map1/map1_facades.gd")
 const OriginalStreetTrees := preload("res://scripts/map1/map1_original_street_trees.gd")
 ## The trial street edge is built on one side only: +1 is the south side of the homes street,
 ## the right-hand side in the modern_street picture.
@@ -199,6 +200,7 @@ func _ready() -> void:
 		world.setup(self)
 		Fuel.install(self)
 		UpperShopfront.install(self)
+		if facades: facade_report = Facades.install(self).get("report")
 		KobanLane.install(self)
 	_build_street_edges()      # after the world: a lowered kerb goes where a house's gate really is
 	CarPark.install(self)      # the ground of a coin car park in a gap of a shop row
@@ -261,6 +263,13 @@ const GROUND_TILE := Vector2i(82, 61)
 var tree_cells := true
 ## Trees are drawn in square cells of this many metres.
 const TREE_CELL := 200.0
+## Windows, a street door and a roof edge on the buildings nobody can go into
+## (map1_facades.gd says what and why). Off, they are the plain boxes they were.
+## **Off until somebody has looked at it.** It was built on 2026-11-29 and its placing is
+## checked (tests/probe_map1_facades.gd, 8 of 8), but no picture of it has been taken: the
+## window shader has never been compiled by a graphics card. Take `--facades` captures first.
+var facades := false
+var facade_report: Dictionary = {}
 ## Cloud in the scattering sky (map1_sky.gdshader says what and why). Off, the sky is the
 ## engine's own clear one, exactly as it was.
 var sky_clouds := true
