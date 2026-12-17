@@ -1,0 +1,32 @@
+{
+  "item": "EOTech HWS EXPS3 (EXPS3-0 / -2 / -4 / -1)",
+  "key": "eotech_exps3",
+  "fetched": "2026-12-16",
+  "status_legend": {"published": "manufacturer number", "measured": "measured by us from a photo here", "secondary": "retailer / third-party, not confirmed by EOTech"},
+  "dimensions": {
+    "length_mm": {"value": 96.5, "inch": 3.8, "status": "published", "source": "eotechinc.com product page Tech Specs: 3.8 x 2.3 x 2.9 in (96.5 x 58.4 x 73.7 mm)"},
+    "width_mm": {"value": 58.4, "inch": 2.3, "status": "published", "source": "eotechinc.com"},
+    "height_mm": {"value": 73.7, "inch": 2.9, "status": "published", "source": "eotechinc.com (base bottom to hood top)"},
+    "height_mm_check": {"value": 74.6, "status": "measured", "source": "eotech_exps3_ls.png at 5.40 px/mm; 73.2 mm from eotech_exps3_clear_ls_2048.png"},
+    "mass_g": {"value": 317.5, "oz": 11.2, "status": "published", "source": "eotechinc.com"},
+    "window_mm": {"value": [30.5, 21.6], "inch": [1.2, 0.85], "status": "secondary", "source": "retailer listings (B&H, Adorama, some say 1.2 x 0.8 in); not on eotechinc.com"},
+    "magnification": {"value": 1, "status": "published"},
+    "eye_relief": {"value": "unlimited", "status": "published by convention"},
+    "base": {"value": "QD lever base raised 7 mm; 1 in Weaver or MIL-STD-1913 rail", "status": "published", "source": "eotechinc.com: '7mm raised quick detach base for lower 1/3 iron sight co-witness'"},
+    "optical_centre_above_rail_mm": {"value": null, "status": "not published", "note": "lower-1/3 co-witness on an AR means the reticle centre sits about 39 mm (1.53 in) above the rail top; this is the usual industry figure, secondary, not from EOTech. Can be measured on eotech_exps3_f.png / _br.png by scaling from the 58.4 mm width"},
+    "rail_clamp_length_mm": {"value": null, "status": "not published"}
+  },
+  "adjustment": {"value": "0.5 MOA per click", "status": "published"},
+  "battery": {"value": "1 x CR123, 1000 h at setting 12", "status": "published"},
+  "controls": {"value": "side buttons (left): up, down, NV; 20 daylight + 10 NV settings", "status": "published"},
+  "reticle": {
+    "pattern": "EXPS3-0: 68 MOA ring + 1 MOA centre dot. EXPS3-2: ring + 1 MOA dot + second 1 MOA dot below (BDC). EXPS3-4: ring + 4 dots (quad). EXPS3-1: 1 MOA dot only",
+    "status": "published (EOTech product page reticle options)",
+    "files": ["commons_EOTech_HWS_reticle.png", "reticle_eotech_68moa_ring_1dot_thumb.png", "reticle_eotech_68moa_ring_2dot_thumb.png"],
+    "note": "commons_EOTech_HWS_reticle.png (labels in Chinese; yards) shows the -0, -0GRN, -2, -300, -4, XR308, FN303 and SAGE patterns. The 68 MOA ring has four short ticks pointing OUTWARD at 12, 3, 6 and 9 o'clock; -0: one centre dot (50/200 yd zero), ring bottom = 7 yd hold; -2: second dot below the centre for 500 yd. Diagram proportions, not a dimensioned drawing"
+  },
+  "measured_from_photos": {
+    "left_side_eotech_exps3_ls.png": {"object_px": 521, "px_per_mm": 5.40, "scale_feature": "length 96.5 mm", "check": "height 74.6 vs 73.7 mm"},
+    "left_side_eotech_exps3_clear_ls_2048.png": {"object_px": 1692, "px_per_mm": 17.53, "scale_feature": "length 96.5 mm", "check": "height 73.2 vs 73.7 mm"}
+  }
+}

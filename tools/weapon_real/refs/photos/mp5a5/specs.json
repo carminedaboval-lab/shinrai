@@ -1,0 +1,31 @@
+{
+  "item": "Heckler & Koch MP5A5 (retractable stock, Navy 3-round-burst trigger group); MP5A3 equivalent body",
+  "fetched": "2026-12-16",
+  "overall_length_mm": [
+    {"value": "555 collapsed / 700 extended", "status": "published", "source": "HK USA MP5 LE brochure, Dimensions, MP5/MP5N column (21.9-27.6 in)"},
+    {"value": 680, "status": "published", "source": "Wikipedia MP5 infobox (fixed-stock MP5A2 figure)"}  ],
+  "height_mm": [
+    {"value": 230, "status": "published", "source": "HK USA MP5 LE brochure (9.1 in), B: top of rear sight to bottom of 30-rd magazine"},
+    {"value": 260, "status": "published", "source": "Wikipedia MP5 infobox"}
+  ],
+  "width_mm": [
+    {"value": 60, "status": "published", "source": "HK USA MP5 LE brochure (1.9 in; the mm figure printed is 60, 1.9 in = 48 mm - inconsistent in source)"},
+    {"value": 50, "status": "published", "source": "Wikipedia MP5 infobox"}
+  ],
+  "barrel_length_mm": [
+    {"value": 225, "status": "published", "source": "Wikipedia MP5 (8.9 in). HK USA brochure prints '8.9 in / 255 mm' - 8.9 in is 226 mm, so 255 is a typo"}
+  ],
+  "sight_radius_mm": [
+    {"value": 340, "status": "published", "source": "HK USA MP5 LE brochure (13.4 in)"}
+  ],
+  "rail": {"type": "none integral; claw-mount bases on receiver top (HK claw); optional rail forends", "length_mm": null, "status": "from photos", "source": "brochure and Commons photos"},
+  "mass_g": [
+    {"value": 2900, "status": "published", "source": "HK USA MP5 LE brochure, without magazine (6.5 lb)"},
+    {"value": 2540, "status": "published", "source": "Wikipedia MP5 infobox"}
+  ],
+  "magazine_capacity": [
+    {"value": "15 / 30", "status": "published", "source": "HK USA MP5 LE brochure; heckler-koch.com MP5 page"}
+  ],
+  "rate_of_fire_rpm": {"value": 800, "status": "published", "source": "HK USA brochure; heckler-koch.com"},
+  "variants": {"value": "A3 = retractable stock + SEF group; A4 = fixed stock + Navy 3-rd burst; A5 = retractable stock + Navy 3-rd burst, straight pistol grip", "status": "published", "source": "Wikipedia MP5"}
+}

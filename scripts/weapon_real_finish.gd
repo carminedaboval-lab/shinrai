@@ -16,11 +16,11 @@ const FINISHES := {
 	# AKANE = Glock 17 Gen 5: nDLC slide/barrel, black polymer frame.
 	# Glock black reads as a dark charcoal in daylight photos, not a void: at
 	# near-black albedo none of the wear, sheen or cuts below can show.
-	"A9 nDLC slide": {"color": Color(0.155, 0.158, 0.162), "metallic": 0.6, "roughness": 0.44, "pattern": 6, "mottle": 0.8, "grain": 1.0, "edge_wear": 0.9, "wear": Color(0.72, 0.72, 0.71), "polish": 1.0},
+	"A9 nDLC slide": {"color": Color(0.125, 0.130, 0.135), "metallic": 0.57, "roughness": 0.54, "pattern": 6, "mottle": 0.8, "grain": 1.0, "edge_wear": 0.9, "wear": Color(0.72, 0.72, 0.71), "polish": 1.0},
 	"A9 nDLC barrel": {"color": Color(0.23, 0.235, 0.24), "metallic": 0.75, "roughness": 0.46, "pattern": 4, "grain": 1.0, "edge_wear": 0.9, "wear": Color(0.66, 0.65, 0.63), "polish": 1.0},
-	"A9 frame polymer": {"color": Color(0.16, 0.162, 0.165), "metallic": 0.0, "roughness": 0.58, "pattern": 0, "grain": 1.0, "bump": 1.6, "edge_wear": 0.4, "dust": 0.8},
-	"A9 grip texture": {"color": Color(0.165, 0.167, 0.17), "metallic": 0.0, "roughness": 0.72, "pattern": 1, "pitch": 0.0011, "bump": 0.65, "edge_wear": 0.2},
-	"A9 magazine polymer": {"color": Color(0.17, 0.172, 0.175), "metallic": 0.0, "roughness": 0.52, "pattern": 0, "grain": 0.7, "edge_wear": 0.45},
+	"A9 frame polymer": {"color": Color(0.126, 0.131, 0.133), "metallic": 0.0, "roughness": 0.67, "pattern": 0, "grain": 1.0, "bump": 1.6, "edge_wear": 0.4, "dust": 0.8},
+	"A9 grip texture": {"color": Color(0.130, 0.134, 0.137), "metallic": 0.0, "roughness": 0.75, "pattern": 1, "pitch": 0.0011, "bump": 0.65, "edge_wear": 0.2},
+	"A9 magazine polymer": {"color": Color(0.132, 0.135, 0.137), "metallic": 0.0, "roughness": 0.6, "pattern": 0, "grain": 0.7, "edge_wear": 0.45},
 	"A9 sight polymer": {"color": Color(0.12, 0.122, 0.125), "metallic": 0.0, "roughness": 0.58, "pattern": 0, "edge_wear": 0.3},
 	"A9 blackened steel": {"color": Color(0.13, 0.134, 0.138), "metallic": 0.65, "roughness": 0.48, "pattern": 4, "grain": 0.5, "edge_wear": 0.45, "wear": Color(0.6, 0.6, 0.6)},
 	"A9 bright steel": {"color": Color(0.74, 0.74, 0.73), "metallic": 1.0, "roughness": 0.3, "pattern": 4, "grain": 0.6},
@@ -30,11 +30,13 @@ const FINISHES := {
 	# phosphate steel, black polymer furniture, FDE rail panels.
 	"M4 hard anodized": {"color": Color(0.165, 0.168, 0.172), "metallic": 0.22, "roughness": 0.62, "pattern": 6, "edge_wear": 0.7, "wear": Color(0.64, 0.64, 0.62)},
 	"M4 rail anodized": {"color": Color(0.15, 0.152, 0.156), "metallic": 0.22, "roughness": 0.6, "pattern": 6, "edge_wear": 0.8, "wear": Color(0.66, 0.66, 0.64)},
-	"M4 phosphate steel": {"color": Color(0.19, 0.19, 0.182), "metallic": 0.3, "roughness": 0.7, "pattern": 3, "grain": 0.9, "edge_wear": 0.4, "wear": Color(0.55, 0.55, 0.54)},
+	# Manganese phosphate reads darker, greener and drier than the anodised
+	# alloy beside it (pins, FA plunger, castle nut and barrel against the receiver).
+	"M4 phosphate steel": {"color": Color(0.142, 0.148, 0.136), "metallic": 0.32, "roughness": 0.78, "pattern": 3, "grain": 0.9, "edge_wear": 0.4, "wear": Color(0.55, 0.55, 0.54)},
 	"M4 bolt carrier": {"color": Color(0.17, 0.17, 0.165), "metallic": 0.55, "roughness": 0.5, "pattern": 3, "mottle": 0.6, "grain": 0.6, "edge_wear": 0.75, "wear": Color(0.64, 0.64, 0.62)},
 	"M4 rail cover": {"color": Color(0.52, 0.44, 0.32), "metallic": 0.0, "roughness": 0.68, "pattern": 0, "edge_wear": 0.4, "dust": 0.8},
-	"M4 polymer": {"color": Color(0.115, 0.117, 0.12), "metallic": 0.0, "roughness": 0.64, "pattern": 0, "grain": 0.8, "edge_wear": 0.35},
-	"M4 grip checkering": {"color": Color(0.115, 0.117, 0.12), "metallic": 0.0, "roughness": 0.7, "pattern": 1, "pitch": 0.0016, "bump": 0.7, "edge_wear": 0.25},
+	"M4 polymer": {"color": Color(0.1, 0.1, 0.104), "metallic": 0.0, "roughness": 0.6, "pattern": 0, "grain": 0.8, "edge_wear": 0.35},
+	"M4 grip checkering": {"color": Color(0.1, 0.1, 0.104), "metallic": 0.0, "roughness": 0.7, "pattern": 1, "pitch": 0.0016, "bump": 0.7, "edge_wear": 0.25},
 	"M4 PMAG polymer": {"color": Color(0.11, 0.112, 0.115), "metallic": 0.0, "roughness": 0.6, "pattern": 2, "pitch": 0.0009, "bump": 0.35, "edge_wear": 0.45},
 	"M4 rubber pad": {"color": Color(0.085, 0.085, 0.085), "metallic": 0.0, "roughness": 0.9, "pattern": 7, "pitch": 0.0012, "bump": 0.5},
 	"M4 sight steel": {"color": Color(0.15, 0.152, 0.155), "metallic": 0.4, "roughness": 0.58, "pattern": 3, "mottle": 0.5, "edge_wear": 0.55, "wear": Color(0.58, 0.58, 0.58)},
@@ -122,10 +124,15 @@ static func apply(root: Node, baked_dir: String = "") -> int:
 		# A part with its own baked mask gets its own material instances (the
 		# mask is laid out on that part's UVs).
 		var masks: Texture2D = null
+		var masks2: Texture2D = null
 		if not baked_dir.is_empty():
 			var path := baked_dir.path_join(String(mesh.name) + "_masks.png")
 			if ResourceLoader.exists(path):
 				masks = load(path) as Texture2D
+				# Cause-baked polish / carbon / brass (tools/weapon_real/wear_zones.py).
+				var path2 := baked_dir.path_join(String(mesh.name) + "_masks2.png")
+				if ResourceLoader.exists(path2):
+					masks2 = load(path2) as Texture2D
 		for surface in mesh.mesh.get_surface_count():
 			var source := mesh.get_active_material(surface)
 			if source == null:
@@ -138,6 +145,9 @@ static func apply(root: Node, baked_dir: String = "") -> int:
 				if m != null and masks != null:
 					m.set_shader_parameter("use_masks", true)
 					m.set_shader_parameter("wear_masks", masks)
+					if masks2 != null:
+						m.set_shader_parameter("use_masks2", true)
+						m.set_shader_parameter("wear_masks2", masks2)
 				made[cache] = m
 			if made[cache] == null:
 				continue

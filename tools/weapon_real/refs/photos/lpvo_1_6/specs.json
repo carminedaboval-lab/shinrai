@@ -1,0 +1,55 @@
+{
+  "item": "Low-power variable optic: Nightforce NX8 1-8x24 F1 (primary) and Vortex Razor HD Gen II 1-6x24 (secondary), on a Vortex Sport Cantilever 30 mm 2 in offset mount",
+  "key": "lpvo_1_6",
+  "fetched": "2026-12-16",
+  "status_legend": {"published": "manufacturer number", "measured": "measured by us from a photo here", "secondary": "retailer listing, not confirmed by the maker"},
+  "note": "Vortex makes no 'Razor HD Gen III 1-6x24'; the 1-6x24 Razor is Gen II / Gen II-E. Gen III exists as 1-10x24.",
+  "nightforce_nx8_1_8x24_f1": {
+    "length_mm": {"value": 222, "inch": 8.7, "status": "published", "source": "nightforceoptics.com product page (2017 sheet: 8.75 in)"},
+    "mounting_length_mm": {"value": 144, "inch": 5.7, "status": "published", "source": "product page (2017 sheet: 5.67 in) - free tube length available for rings"},
+    "tube_mm": {"value": 30, "status": "published"},
+    "objective_mm": {"value": 24, "status": "published"},
+    "height_tube_bottom_to_turret_top_mm": {"value": 57.5, "status": "measured", "source": "nightforce_NX8_1-8x24_F1_C600_3/4.png, 300-303 px at 5.24 px/mm"},
+    "width_mm": {"value": null, "status": "not published", "note": "across turrets; measure on the 3/4 images or estimate from the side caps"},
+    "mass_g": {"value": 490, "oz": 17.3, "status": "published", "note": "capped elevation; 499 g ZeroStop"},
+    "magnification": {"value": "1-8x", "focal_plane": "first", "status": "published"},
+    "eye_relief_mm": {"value": 95, "inch": 3.7, "status": "published", "note": "2017 sheet 95.3 mm / 3.75 in"},
+    "exit_pupil_mm": {"value": [7.9, 3.0], "status": "published"},
+    "field_of_view_100yd_ft": {"value": [106.0, 13.2], "status": "published"},
+    "parallax": {"value": "fixed 125 m / 137 yd", "status": "published"},
+    "click": {"value": "0.5 MOA or 0.2 mrad", "status": "published"},
+    "illumination": {"value": "daylight visible, off positions between settings", "status": "published"},
+    "power_throw_lever": {"value": "integrated", "status": "published"}
+  },
+  "vortex_razor_hd_gen2_1_6x24": {
+    "length_mm": {"value": 256.5, "inch": 10.1, "status": "published", "source": "vortexoptics.com RZR-16003 page"},
+    "dimension_table_inch": {"L1": 10.1, "L2": 2.8, "L3": 1.5, "L4": 5.9, "L5": 0.6, "L6": 3.6, "H1": 1.29, "H2": 1.81, "status": "published",
+      "note": "letters refer to Vortex's dimension diagram (vortex_razor_g2_1-6x24_dimension_drawing.png is the silhouette only, without the letters); likely L1 overall, H1 objective/eyepiece height, H2 turret height - meaning of each letter not confirmed"},
+    "tube_mm": {"value": 30, "status": "published"},
+    "objective_mm": {"value": 24, "status": "published"},
+    "mass_g": {"value": 714, "oz": 25.2, "status": "published"},
+    "eye_relief_mm": {"value": 101.6, "inch": 4.0, "status": "published"},
+    "field_of_view_100yd_ft": {"value": [115.2, 20.5], "status": "published"},
+    "focal_plane": {"value": "second", "status": "published"},
+    "click": {"value": "0.5 MOA, 50 MOA per turn, 150 MOA max", "status": "published"}
+  },
+  "mount_vortex_sport_cantilever_cm_202": {
+    "tube_mm": {"value": 30, "status": "published"},
+    "offset_in": {"value": 2, "status": "published", "note": "rings pushed 2 in forward of the clamp"},
+    "optical_centre_above_rail_mm": {"value": 40.39, "inch": 1.59, "status": "secondary", "source": "Midwest Gun Works / Palmetto State Armory / OpticsPlanet listings"},
+    "length_mm": {"value": 149.6, "inch": 5.89, "status": "secondary", "source": "same retailers"},
+    "width_mm": {"value": 30.0, "inch": 1.18, "status": "secondary", "source": "OpticsPlanet"},
+    "mass_g": {"value": 190, "oz": 6.7, "status": "secondary"},
+    "screws": {"value": "12 x #8-40 x 7/16 in; T-15", "status": "published", "source": "vortex_cantilever_CM-202_parts_diagram.pdf"},
+    "rail_interface": {"value": "Picatinny clamp bar, side screws", "status": "published"}
+  },
+  "reticles": {
+    "nightforce": {"pattern": "FC-MOA / FC-MIL: illuminated centre dot in a broken circle, thick posts at 3, 6, 9 o'clock, BDC hash ladder", "status": "published", "files": ["reticle_nightforce_FC-MIL_FC-MOA.pdf", "nightforce_nx8_1-8x24_f1_sheet_2017.pdf"]},
+    "vortex": {"pattern": "JM-1 BDC (MOA): illuminated centre dot, thin crosshair with thick outer posts, BDC hashes below", "status": "published", "files": ["reticle_JM-1_BDC_MOA.jpg", "reticle_JM-1_BDC_subtensions.pdf"]}
+  },
+  "measured_from_photos": {
+    "left_side_nightforce_NX8_1-8x24_F1_C600_4.png": {"object_px": 1164, "px_per_mm": 5.24, "scale_feature": "overall length 222 mm", "caveat": "square-on"},
+    "right_side_nightforce_NX8_1-8x24_F1_C600_3.png": {"object_px": 1164, "px_per_mm": 5.24, "scale_feature": "overall length 222 mm", "caveat": "square-on"},
+    "vortex_razor_g2_1-6x24_dimension_drawing.png": {"object_px": 214, "px_per_mm": 0.83, "scale_feature": "overall length 256.5 mm"}
+  }
+}

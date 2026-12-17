@@ -1,0 +1,23 @@
+{
+  "item": "CZ Scorpion EVO 3 A1 (select-fire, 196 mm barrel)",
+  "fetched": "2026-12-16",
+  "sources": {
+    "wikipedia": "https://en.wikipedia.org/wiki/CZ_Scorpion_Evo_3 infobox",
+    "armyrecognition_via_search": "armyrecognition.com CZ Scorpion EVO A1 page, quoted in search results (not opened)",
+    "repo_readme": "docs/weapon_realism_20261107/README.md (earlier session used a 241 mm height)"
+  },
+  "published": {
+    "overall_length_stock_unfolded_mm": {"value": 675, "alt": "670 (other sources); Army Recognition gives 625-675 adjustable", "src": "wikipedia"},
+    "overall_length_stock_folded_mm": {"value": 420, "alt": "410 (other sources)", "src": "wikipedia"},
+    "barrel_length_mm": {"value": 196, "note": "the infobox lists 196 mm for the pistol/SMG and 412 mm for the carbine; the A1 is the 196 mm gun", "src": "wikipedia + armyrecognition_via_search"},
+    "width_mm": {"value": 60, "src": "wikipedia"},
+    "height_mm": {"value": 215, "note": "sights folded, no magazine. 241 mm (sights up, as used in the earlier trace) is an earlier-session figure from repo_readme", "src": "wikipedia"},
+    "mass_kg": {"value": 2.61, "note": "no magazine (another source gives 2.77 kg)", "src": "wikipedia"},
+    "magazine_capacity": {"value": 30, "options": [10, 20, 30, 35], "src": "wikipedia"},
+    "rail": {"value": "MIL-STD-1913 top rail along the receiver; short 1913 side and bottom sections on the handguard", "src": "photos / CZ feature list"}
+  },
+  "measured_from_photos": {
+    "overall_length_as_photographed_mm": {"value": 625, "photo": "evo3a1_cz_right_side.png and evo3a1_cz_left_side.png", "scale": "5.41 / 5.39 px/mm, rail pitch", "note": "stock at a mid length-of-pull setting; matches the lower end of Army Recognition's 625-675 range"}
+  },
+  "not_found": ["official CZ dimension table text (the page loads specs by script)", "sight radius"]
+}

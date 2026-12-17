@@ -136,6 +136,7 @@ func _load_bundled_model() -> void:
 	assembly_reference = global_transform.affine_inverse() * assembly.global_transform
 	magazine_reference = skeleton.get_bone_global_pose(body_bone).affine_inverse() * skeleton.get_bone_global_pose(magazine_bone)
 	_prepare_imported_nodes(assembly)
+	AimFeel.open_peep(assembly, weapon_key)
 	_fitted = true
 	_rig_base_transform = imported_root.transform
 	_build_backup_iron_sights()
@@ -171,16 +172,19 @@ func set_optic(id: String) -> bool:
 	reticle_material = null
 	if not id.is_empty():
 		optic_model = (load(Catalog.OPTICS[id].scene) as PackedScene).instantiate() as Node3D
+		optic_model.position = Vector3(0.0, 0.0, Catalog.rail_offset(weapon_key, id))
 		optic_socket.add_child(optic_model)
 		_prepare_imported_nodes(optic_model)
 		for mesh: MeshInstance3D in optic_model.find_children("*", "MeshInstance3D", true, false):
 			if str(mesh.name).contains("OpticGlass"):
 				if str(mesh.name).contains("Rear"):
-					reticle_material = ShaderMaterial.new()
-					reticle_material.shader = PrismReticle if id == "prism_01" else Reticle
+					# The scene's own reticle (reticle_shader metadata), else the stock dot / prism.
+					reticle_material = PrismView.reticle_material_for(optic_model, id == "prism_01")
 					if id == "prism_01":
 						reticle_material.set_shader_parameter("eye_relief_m",get_ads_eye_relief())
 					mesh.material_override = reticle_material
+				elif PrismView.owns_glass(optic_model):
+					pass
 				else:
 					var glass := StandardMaterial3D.new()
 					glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

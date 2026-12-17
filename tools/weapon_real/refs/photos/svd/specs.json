@@ -1,0 +1,19 @@
+{
+  "item": "Dragunov SVD (original pattern)",
+  "fetched": "2026-12-16",
+  "sources": {
+    "wikipedia": "https://en.wikipedia.org/wiki/SVD_(rifle) infobox (secondary source; manufacturer figures as commonly quoted)"
+  },
+  "published": {
+    "overall_length_mm": {"value": 1225, "src": "wikipedia"},
+    "barrel_length_mm": {"value": 620, "src": "wikipedia"},
+    "mass_kg": {"value": 4.30, "note": "with PSO-1 scope and empty magazine", "src": "wikipedia"},
+    "magazine_capacity": {"value": 10, "src": "wikipedia"},
+    "sights": {"value": "PSO-1 4x24 telescopic sight on a left-side dovetail rail; iron sights with adjustable rear notch", "src": "wikipedia"},
+    "rail": {"value": "Warsaw Pact side rail (dovetail) on the left of the receiver; not MIL-STD-1913", "src": "wikipedia / general knowledge"}
+  },
+  "measured_from_photos": {
+    "scale_left_photo_px_per_mm": {"value": 2.39, "photo": "svd_hokos_left_side.jpg", "basis": "1225 mm OAL"}
+  },
+  "not_found": ["published height and width", "sight radius", "a clean top view", "a clean right side on disk (found: Commons SVD.jpg, download blocked by HTTP 429)"]
+}

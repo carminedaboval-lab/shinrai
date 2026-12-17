@@ -1,0 +1,37 @@
+{
+  "item": "Trijicon ACOG TA31 4x32 BAC (photographed: TA31F, red .223 chevron, TA51 thumbscrew flattop mount)",
+  "key": "acog_ta31",
+  "fetched": "2026-12-16",
+  "status_legend": {"published": "manufacturer number", "measured": "measured by us from a photo here", "derived": "computed from published numbers"},
+  "dimensions": {
+    "length_mm": {"value": 150, "inch": 5.9, "status": "published", "source": "trijicon_acog_family_spec_sheet.pdf (TA31 series, W/O mount)"},
+    "length_with_TA51_mm": {"value": 151.89, "inch": 5.98, "status": "published", "source": "trijicon.com/products/details/ta31f specs (5.98 x 2 x 2.3 in)"},
+    "width_mm": {"value": 51, "inch": 2.0, "status": "published", "source": "spec sheet and TA31F page (50.8 mm)"},
+    "height_mm_without_mount": {"value": 64, "inch": 2.5, "status": "published", "source": "spec sheet (TA31 series W/O mount)"},
+    "height_mm_page_value": {"value": 58.42, "inch": 2.3, "status": "published", "source": "TA31F page. CONFLICT with the 64 mm on the spec sheet; the page figure is probably the housing without the fiber hump or without mount. Treat 64 mm (housing incl. fiber hump) as authoritative for the optic alone"},
+    "height_with_TA51_mm": {"value": 75, "status": "measured", "source": "trijicon_TA31F_90.jpg, 452 px at 6.01 px/mm (bottom of mount to top of fiber hump/turret)"},
+    "objective_mm": {"value": 32, "status": "published"},
+    "magnification": {"value": 4, "status": "published"},
+    "eye_relief_mm": {"value": 38.1, "inch": 1.5, "status": "published"},
+    "exit_pupil_mm": {"value": 8.1, "status": "published"},
+    "field_of_view_deg": {"value": 7.0, "status": "published", "note": "36.8 ft at 100 yd on the TA31F page, 36.6 ft on the sheet"},
+    "mass_g_without_mount": {"value": 297.5, "oz": 10.5, "status": "published", "source": "spec sheet"},
+    "mass_g_with_TA51": {"value": 422.41, "oz": 14.9, "status": "published", "source": "TA31F page"},
+    "rail_interface": {"value": "TA51 flattop adapter, two thumbscrews, MIL-STD-1913 / Picatinny", "status": "published"},
+    "mount_height_above_rail_mm": {"value": null, "status": "not published", "note": "measure the optical axis in trijicon_TA31F_90.jpg: objective centre row vs mount bottom row, at 6.01 px/mm"},
+    "adjustment": {"value": "2 clicks per inch at 100 yd (0.5 MOA)", "status": "published"},
+    "illumination": {"value": "fiber optic (daylight) + tritium (night); battery-free", "status": "published"}
+  },
+  "reticle": {
+    "pattern": ".223 red chevron, BDC stadia 4..8 (x100 m)",
+    "dimensions_moa": {"chevron_width": 5.5, "chevron_height": 2.0, "chevron_stroke": 1.1, "aim_point": "chevron tip = 100 m zero", "post_width": 0.4,
+      "stadia_drop_from_zero_400_to_800m": [7.8, 12.6, 18.7, 26.4, 35.8], "stadia_bar_widths_400_to_800m": [4.2, 3.3, 2.8, 2.4, 2.1],
+      "post_top_and_chevron_base_from_zero": [4.1, 4.4],
+      "status": "published", "source": "reticle_dimensions_223_chevron_4x32.pdf (bar 4 = 4.2 MOA wide ... bar 8 = 2.1 MOA; the 4.1 / 4.4 MOA figures locate the post tip and the chevron base below the tip; check the drawing; '4' and '6' numerals sit to the right; red section of post down to bar 5)"},
+    "files": ["reticle_TA31F_red_chevron.jpg", "reticle_dimensions_223_chevron_4x32.pdf", "acog_4x32_556_crosshair_reticle_dimensions.pdf"]
+  },
+  "measured_from_photos": {
+    "left_side_trijicon_TA31F_270.jpg": {"object_px": 913, "px_per_mm": 6.01, "scale_feature": "length 151.9 mm"},
+    "right_side_trijicon_TA31F_90.jpg": {"object_px": 913, "px_per_mm": 6.01, "scale_feature": "length 151.9 mm"}
+  }
+}

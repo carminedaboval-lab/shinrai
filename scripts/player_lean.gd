@@ -23,7 +23,7 @@ func _bind(player: CharacterBody3D) -> bool:
     return true
 
 func allowed(player: CharacterBody3D) -> bool:
-    return player.alive and player._controller_gameplay_allowed() and player.is_on_floor() and not player.sprinting and not player.mantle_active and not player.is_swimming and not player.fly_mode and not player.healing_active and not player.weapon_input_locked and player.stun_remaining <= 0.0
+    return player.alive and player._controller_gameplay_allowed() and player.is_on_floor() and not player.sprinting and not player.mantle_active and not player.prone and not player.is_swimming and not player.fly_mode and not player.healing_active and not player.weapon_input_locked and player.stun_remaining <= 0.0
 
 func tick(player: CharacterBody3D, delta: float) -> void:
     if not _bind(player):

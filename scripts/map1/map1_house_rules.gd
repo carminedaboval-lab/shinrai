@@ -777,6 +777,9 @@ static func _finish(world: Object, site: Dictionary, box: Array, layout: Diction
 	var business: Dictionary = world.business_of(index) if world.has_method("business_of") else {}
 	if kind == "shop" and not business.is_empty(): c["business"] = {"type": str(business.get("type", "")), "what": str(business.get("what", ""))}
 	Dress.dress(c)
+	# The insides of the houses and shops near the spawn, and the containers the loot is in (the
+	# loot slice's part A; it touches no house outside the slice).
+	preload("res://scripts/loot/furnish/map1_house_furnish.gd").furnish(c)
 	var loot: Array = []
 	for room: Dictionary in layout.rooms:
 		if bool(room.get("small", false)): continue
@@ -797,7 +800,10 @@ static func _finish(world: Object, site: Dictionary, box: Array, layout: Diction
 	if not (c.unplaced as Array).is_empty(): spec["unplaced"] = c.unplaced
 	if not (c.placed as Array).is_empty(): spec["placed"] = c.placed
 	if not (c.counters as Array).is_empty(): spec["counters"] = c.counters
+	if not (c.get("containers", []) as Array).is_empty(): spec["containers"] = c.containers
 	if c.has("business"): site["business"] = c.business
+	if c.has("porch_lamp"): site["porch_lamp"] = c.porch_lamp
+	if c.has("room_lights"): site["room_lights"] = c.room_lights
 	if has_low:
 		spec["low"] = layout.low
 		spec["ramps"] = layout.get("ramps", [])
@@ -836,7 +842,27 @@ static func wall_clear(world: Object, index: int, frame: Transform3D, size: Vect
 
 
 ## The description as text, to tell two houses apart: everything but the name.
+##
+## What a colour is made of (HouseKit.surface: a mark in its alpha, 0.9 and over) is how the
+## house is DRAWN, not what the house is, so it is left out: two houses with the same walls,
+## rooms and colours are the same house whether or not their boards are drawn as boards.
 static func signature(spec: Dictionary) -> String:
-	var copy: Dictionary = spec.duplicate()
+	var copy: Dictionary = _unmarked(spec)
 	copy.erase("id")
 	return var_to_str(copy)
+
+
+## `value` with every colour's surface mark taken off, all the way down.
+static func _unmarked(value: Variant) -> Variant:
+	if value is Color:
+		var colour: Color = value
+		return Color(colour.r, colour.g, colour.b, 1.0) if colour.a > 0.9 else colour
+	if value is Dictionary:
+		var plain := {}
+		for key: Variant in (value as Dictionary): plain[key] = _unmarked((value as Dictionary)[key])
+		return plain
+	if value is Array:
+		var list: Array = []
+		for item: Variant in (value as Array): list.append(_unmarked(item))
+		return list
+	return value

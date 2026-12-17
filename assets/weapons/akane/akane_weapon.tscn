@@ -1,7 +1,7 @@
 [gd_scene load_steps=6 format=3]
 
 [ext_resource type="PackedScene" path="res://assets/weapons/akane/akane_geometry.glb" id="1"]
-[ext_resource type="Script" path="res://scripts/weapon_real_finish.gd" id="2"]
+[ext_resource type="Script" path="res://assets/weapons/akane/akane_finish.gd" id="2"]
 [ext_resource type="ArrayMesh" path="res://assets/weapons/akane/akane_slide_inlays.tres" id="3_trim"]
 [ext_resource type="Shader" path="res://assets/weapons/akane/akane_inlay_finish.gdshader" id="4_finish"]
 

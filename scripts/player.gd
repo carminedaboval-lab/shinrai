@@ -3,6 +3,16 @@ extends CharacterBody3D
 const ControllerInput = preload("./shinrai_input.gd")
 const Lean = preload("./player_lean.gd")
 var lean_controller = Lean.new()
+## Field of view when not aiming, vertical degrees (the camera keeps height). 73 until 2026-12-16;
+## the owner asked for a narrower camera (73 was ~105 deg across at 16:9, it shrank the gun).
+## Now Battlefield 6's default: 90 deg ACROSS, which at 16:9 is 58.7 deg vertical.
+## scripts/viewmodel_hip_hold.gd and scripts/weapon_aim_feel.gd use the same number.
+const HIP_FOV := 58.7
+## The player's field-of-view setting (menu, horizontal degrees; HIP_FOV is its default at 16:9).
+const FovSettings := preload("res://scripts/shinrai_settings.gd")
+## Lying down he can roll onto a side or his back to look about (scripts/prone_roll.gd).
+const ProneRoll := preload("res://scripts/prone_roll.gd")
+var prone_roll := ProneRoll.new()
 const CONTROLLER_LOOK_SPEED: float = 2.4
 var _controller_crouch := false
 var _controller_sprint := false
@@ -109,7 +119,9 @@ var _stamina_recovery_delay := 0.0
 var _sprint_exhausted := false
 
 var mouse_sensitivity: float = 0.00215
-var ads_mouse_multiplier: float = 0.55
+# How far the view turns for a hand's movement while aimed, once the zoom is allowed for
+# (weapon_aim_feel.gd, look_scale). 1.0 carries the picture past the sights as at the hip.
+var ads_mouse_multiplier: float = AimFeel.LOOK_SHARE
 var walk_speed: float = 3.85
 var sprint_speed: float = 6.65
 var acceleration: float = 14.0
@@ -129,6 +141,23 @@ var mantle_duration: float = 0.28
 var mantle_saved_layer: int = 1
 var mantle_saved_mask: int = 3
 var jump_was_down: bool = false
+# Climbing and jumping with the hands (scripts/parkour/). Off unless a map turns it on;
+# without it every movement rule below is what it was.
+const ParkourMoves := preload("res://scripts/parkour/parkour_moves.gd")
+const ParkourHands := preload("res://scripts/parkour/parkour_hands.gd")
+var parkour_enabled := false
+var parkour := ParkourMoves.new()
+var parkour_hands: ParkourHands
+var view_pivot: Node3D
+# How the gun is raised, held and kicks (weapon_aim_feel.gd). The aim pivot turns the eye, and the
+# gun, its sights and the bullet hang from the eye, so they stay on one line.
+const AimFeel := preload("res://scripts/weapon_aim_feel.gd")
+var aim_feel := AimFeel.new()
+var aim_raise := AimFeel.Raise.new()
+var aim_pivot: Node3D
+# A map that puts a fallen player back on his feet itself (restart_at) says so here.
+var restart_handled := false
+var _fallen_for := 0.0
 var fly_mode: bool = false
 var fly_saved_layer: int = 1
 var fly_saved_mask: int = 3
@@ -213,6 +242,10 @@ var vest_mag_rot: Vector3 = Vector3(-0.48, 0.18, -0.42)
 var muzzle_light: OmniLight3D
 var red_dot: MeshInstance3D
 var hud_health: Label
+## HUNGER next to HP: the food reserve of extraction_metabolism.gd (0-100), set by the map that
+## runs it (Map 1, set_hunger). Below 0 means this mode has no hunger and the label stays hidden.
+var hud_hunger: Label
+var hunger: float = -1.0
 var hud_ammo: Label
 var hud_kills: Label
 var hud_wave: Label
@@ -281,9 +314,13 @@ func _ready() -> void:
     add_child(bodycam)
     bodycam.bind(self)
     _ensure_impact_fx.call_deferred()
-    Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+    if not test_input_override:
+        Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
     _update_hud()
     add_child(preload("res://scripts/urban_explorer_body.gd").new())
+    parkour_hands = ParkourHands.new()
+    parkour_hands.setup(self)
+    add_child(parkour_hands)
 
 func _build_weapon_posture() -> void:
     weapon_posture=Node3D.new()
@@ -304,12 +341,19 @@ func set_weapon_lowered(value: bool) -> void:
 func _tick_weapon_posture(delta: float) -> void:
     if not _weapon_handling_allowed(): _reset_weapon_handling()
     weapon_lower_blend=move_toward(weapon_lower_blend,1.0 if weapon_lowered else 0.0,delta*4.5)
-    _sprint_pose = lerpf(_sprint_pose, 1.0 if sprinting else 0.0, 1.0 - exp(-16.0 * delta))
+    _sprint_pose = lerpf(_sprint_pose, 1.0 if sprinting else 0.0, 1.0 - exp(-(26.0 if ads else 16.0) * delta))
+    # What is left of the running tilt goes as the gun comes up, so the sights never wait for it.
+    var running := _sprint_pose * (1.0 - _aim_weight())
     if is_instance_valid(weapon_posture):
-        weapon_posture.rotation = Vector3(-0.85, 0.08, 0.12) * weapon_lower_blend + Vector3(-0.28, 0.08, 0.09) * _sprint_pose * (1.0 - weapon_lower_blend)
-        weapon_posture.position = Vector3(0, -0.16, 0.04) * weapon_lower_blend + Vector3(0.025, -0.045, 0.03) * _sprint_pose
+        weapon_posture.rotation = Vector3(-0.85, 0.08, 0.12) * weapon_lower_blend + Vector3(-0.28, 0.08, 0.09) * running * (1.0 - weapon_lower_blend)
+        weapon_posture.position = Vector3(0, -0.16, 0.04) * weapon_lower_blend + Vector3(0.025, -0.045, 0.03) * running
         weapon_posture.rotation += field_handling.check.rotation_offset
         weapon_posture.position += field_handling.check.position_offset
+        if parkour.stow > 0.0:
+            # Both hands are wanted for a move: the gun drops out of the picture.
+            var away := _smooth01(parkour.stow)
+            weapon_posture.rotation += Vector3(-0.75, 0.10, 0.16) * away
+            weapon_posture.position += Vector3(0.05, -0.52, 0.10) * away
 
 func _build_collision() -> void:
     floor_snap_length = STEP_HEIGHT + 0.03
@@ -334,7 +378,7 @@ func _build_camera() -> void:
     camera = Camera3D.new()
     camera.name = "Camera3D"
     camera.current = true
-    camera.fov = 73.0
+    camera.fov = FovSettings.hip_fov_v()
     camera.near = 0.012
     # Aim focus: with iron sights the eye focuses on the front sight, so the
     # rear sight a few centimetres away goes soft (the "ghost ring" every
@@ -343,7 +387,15 @@ func _build_camera() -> void:
     aim_focus.dof_blur_near_enabled = false
     aim_focus.dof_blur_far_enabled = false
     camera.attributes = aim_focus
-    head.add_child(camera)
+    # Climbing turns and shifts the view here, between the look and the lean.
+    view_pivot = Node3D.new()
+    view_pivot.name = "ViewPivot"
+    head.add_child(view_pivot)
+    aim_pivot = Node3D.new()
+    aim_pivot.name = "AimPivot"
+    view_pivot.add_child(aim_pivot)
+    aim_pivot.add_child(camera)
+    aim_feel.configure(weapon_definition)
 
 func _material(color: Color, metallic: float = 0.0, roughness: float = 0.5) -> StandardMaterial3D:
     var mat := StandardMaterial3D.new()
@@ -583,6 +635,100 @@ func _forward_weapon_look(radians: Vector2) -> void:
     if _weapon_handling_allowed() and is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("add_handling_look_delta"):
         uzi_viewmodel.call("add_handling_look_delta", radians)
 
+## How far up to the eye the gun is, 0..1: the same raise the viewmodel follows.
+func _aim_weight() -> float:
+    return aim_raise.follow(ads_blend)
+
+## Whether the gun may be at the eye now. Held, the aim comes back by itself as soon as it may:
+## after a reload, the bolt, a stun, a climb.
+func _can_aim() -> bool:
+    if weapon_id.is_empty() or not alive or weapon_input_locked or weapon_transition_pending or weapon_lowered: return false
+    if reloading or bolt_cycle_active or field_handling.check.active or stun_remaining > 0.0: return false
+    if fly_mode or is_swimming or (extraction_mode and healing_active): return false
+    if (mantle_active or parkour.busy()) and not _armed_climb() and not _sliding(): return false
+    return ads or _weapon_ready_for_input()
+
+## How far down and up (radians) he may look now: lying down it depends which way he lies.
+func _pitch_range() -> Vector2:
+    if fly_mode: return Vector2(deg_to_rad(-89.5), deg_to_rad(89.5))
+    if prone: return prone_roll.pitch_range()
+    return Vector2(deg_to_rad(-84.0), deg_to_rad(84.0))
+
+## A one-handed climb (parkour_moves.gd, ARMED_FROM): the free hand keeps the gun up.
+func _armed_climb() -> bool:
+    return parkour_enabled and parkour.armed_climb()
+
+## Sliding: the gun stays in his hands and goes on working.
+func _sliding() -> bool:
+    return parkour_enabled and parkour.timed() == "slide"
+
+func _sight_magnification() -> float:
+    if not is_instance_valid(uzi_viewmodel) or not "optic_id" in uzi_viewmodel: return 1.0
+    # A variable sight's power is where its ring is now (docs/SIGHTS.md).
+    if uzi_viewmodel.has_method("get_sight_magnification"): return float(uzi_viewmodel.call("get_sight_magnification"))
+    return float(WeaponCatalog.OPTICS.get(str(uzi_viewmodel.get("optic_id")), {}).get("magnification", 1.0))
+
+## Aimed through a variable sight, the wheel (pad: D-pad up / down) turns its power ring one
+## mark. Returns true when the event was used. The power shows for a moment on the HUD.
+func _sight_zoom_input(event: InputEvent) -> bool:
+    if not ads or not is_instance_valid(uzi_viewmodel) or not uzi_viewmodel.has_method("step_zoom"): return false
+    if uzi_viewmodel.call("get_zoom_steps").size() < 2: return false
+    var direction := 0
+    if event is InputEventMouseButton and event.pressed:
+        if event.button_index == MOUSE_BUTTON_WHEEL_UP: direction = 1
+        elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: direction = -1
+    elif event is InputEventJoypadButton and event.pressed:
+        if event.button_index == JOY_BUTTON_DPAD_UP: direction = 1
+        elif event.button_index == JOY_BUTTON_DPAD_DOWN: direction = -1
+    if direction == 0: return false
+    uzi_viewmodel.call("step_zoom", direction)
+    show_sight_note("%s×" % String.num(_sight_magnification(), 1).trim_suffix(".0"))
+    return true
+
+var _sight_note: Label
+var _sight_note_time := 0.0
+
+## A short line under the centre of the view: the sight's name or its power.
+func show_sight_note(text: String) -> void:
+    if not is_instance_valid(_sight_note):
+        if not is_instance_valid(hud_status) or hud_status.get_parent() == null: return
+        _sight_note = Label.new()
+        _sight_note.name = "SightNote"
+        _sight_note.set_anchors_preset(Control.PRESET_CENTER)
+        _sight_note.offset_left = -160
+        _sight_note.offset_right = 160
+        _sight_note.offset_top = 70
+        _sight_note.offset_bottom = 96
+        _sight_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        _sight_note.add_theme_font_size_override("font_size", 18)
+        _sight_note.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+        _sight_note.add_theme_constant_override("outline_size", 6)
+        _sight_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        hud_status.get_parent().add_child(_sight_note)
+    _sight_note.text = text
+    _sight_note.modulate.a = 1.0
+    _sight_note.visible = true
+    _sight_note_time = 1.6
+
+func _tick_sight_note(delta: float) -> void:
+    if not is_instance_valid(_sight_note) or not _sight_note.visible: return
+    _sight_note_time -= delta
+    _sight_note.modulate.a = clampf(_sight_note_time / 0.4, 0.0, 1.0)
+    if _sight_note_time <= 0.0: _sight_note.visible = false
+
+func _aim_look_scale(share: float) -> float:
+    return AimFeel.look_scale(float(weapon_definition.get("ads_fov", 73.0)), _sight_magnification(), _aim_weight(), share)
+
+## The crosshair fades as the gun comes up. A hit marker shows in full at any time.
+func _tick_crosshair() -> void:
+    if not is_instance_valid(tactical_crosshair): return
+    var shown := 1.0 - smoothstep(0.10, 0.60, _aim_weight())
+    var marking: bool = tactical_crosshair._hit > 0.0 or tactical_crosshair._kill > 0.0
+    var wanted: bool = not weapon_id.is_empty() and not weapon_lowered and weapon_lower_blend < 0.05 and not reloading and not field_handling.check.active
+    tactical_crosshair.ticks_visible = wanted and shown > (0.5 if marking else 0.01)
+    tactical_crosshair.self_modulate.a = 1.0 if marking else shown
+    if not weapon_id.is_empty(): tactical_crosshair.set_spread(_get_shot_spread(), camera.fov)
+
 func _reset_weapon_handling() -> void:
     if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("reset_handling"):
         uzi_viewmodel.call("reset_handling")
@@ -701,6 +847,7 @@ func apply_weapon_loadout(id: String, record: Dictionary) -> bool:
     physical_magazines = bool(record.get("physical_magazines",false))
     weapon_id = id
     weapon_definition = WeaponCatalog.effective(id, str(record.optic))
+    aim_feel.configure(weapon_definition)
     _reset_weapon_feedback()
     if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("configure_handling"):
         uzi_viewmodel.call("configure_handling", weapon_definition)
@@ -1107,10 +1254,12 @@ func _build_hud() -> void:
     canvas.add_child(top)
 
     hud_health = Label.new()
+    hud_hunger = Label.new()
+    hud_hunger.visible = false
     hud_ammo = Label.new()
     hud_kills = Label.new()
     hud_wave = Label.new()
-    for label in [hud_health, hud_ammo, hud_kills, hud_wave]:
+    for label in [hud_health, hud_hunger, hud_ammo, hud_kills, hud_wave]:
         label.add_theme_font_size_override("font_size", 20)
         top.add_child(label)
 
@@ -1241,7 +1390,7 @@ func _is_human_target(node: Node) -> bool:
     for depth in 6:
         if current == null:
             return false
-        if current.is_in_group("human_scavs"):
+        if current.is_in_group("human_scavs") or current.is_in_group("zombies"):
             return true
         current = current.get_parent()
     return false
@@ -1303,14 +1452,14 @@ func _controller_gameplay_allowed() -> bool:
 func _apply_controller_look(delta: float) -> void:
     if not _controller_gameplay_allowed() or not is_instance_valid(head): return
     var stick: Vector2 = ControllerInput.look()
-    var speed: float = CONTROLLER_LOOK_SPEED * lerpf(1.0, 0.5, smoothstep(0.0, 1.0, ads_blend))
+    var speed: float = CONTROLLER_LOOK_SPEED * _aim_look_scale(AimFeel.STICK_SHARE)
     if drone_stun_active and stun_remaining > 0.0: speed *= DRONE_STUN_AIM_MULTIPLIER
     rotate_y(-stick.x * speed * delta)
     head.rotate_x(-stick.y * speed * delta)
     _forward_weapon_look(-stick * speed * delta)
     var head_rot: Vector3 = head.rotation
-    var pitch_limit: float = 89.5 if fly_mode else 84.0
-    head_rot.x = clampf(head_rot.x, deg_to_rad(-pitch_limit), deg_to_rad(pitch_limit))
+    var pitch_range: Vector2 = _pitch_range()
+    head_rot.x = clampf(head_rot.x, pitch_range.x, pitch_range.y)
     head.rotation = head_rot
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1326,15 +1475,18 @@ func _unhandled_input(event: InputEvent) -> void:
     if ControllerInput.released(event,"aim"): ads = false
     if not _controller_gameplay_allowed(): return
     if event is InputEventMouseMotion:
-        var sens: float = mouse_sensitivity * lerpf(1.0, ads_mouse_multiplier, smoothstep(0.0, 1.0, ads_blend))
+        var sens: float = mouse_sensitivity * _aim_look_scale(ads_mouse_multiplier)
         if drone_stun_active and stun_remaining > 0.0: sens *= DRONE_STUN_AIM_MULTIPLIER
         rotate_y(-event.relative.x * sens)
         head.rotate_x(-event.relative.y * sens)
         _forward_weapon_look(-event.relative * sens)
         var head_rot: Vector3 = head.rotation
-        var pitch_limit: float = 89.5 if fly_mode else 84.0
-        head_rot.x = clampf(head_rot.x, deg_to_rad(-pitch_limit), deg_to_rad(pitch_limit))
+        var pitch_range: Vector2 = _pitch_range()
+        head_rot.x = clampf(head_rot.x, pitch_range.x, pitch_range.y)
         head.rotation = head_rot
+    if _sight_zoom_input(event):
+        get_viewport().set_input_as_handled()
+        return
     if event is InputEventJoypadButton:
         # B is held to dive while swimming, toggled only for ground stance.
         if ControllerInput.pressed(event,"crouch") and not is_swimming:
@@ -1343,8 +1495,12 @@ func _unhandled_input(event: InputEvent) -> void:
         if ControllerInput.pressed(event,"sprint"):
             _controller_sprint = not _controller_sprint
             if _controller_sprint: _controller_crouch = false
-    if ControllerInput.pressed(event,"prone") and extraction_mode and not is_swimming:
+    if ControllerInput.pressed(event,"prone") and (extraction_mode or parkour_enabled) and not is_swimming:
         _prone_requested = not _prone_requested
+    # Lying down, the lean keys roll him a quarter at a time: onto a side, onto his back.
+    if prone and not is_swimming:
+        if ControllerInput.pressed(event,"lean_left"): prone_roll.roll_toward(-1)
+        if ControllerInput.pressed(event,"lean_right"): prone_roll.roll_toward(1)
     if ControllerInput.pressed(event,"lower_weapon") and extraction_mode and not weapon_input_locked and not reloading:
         set_weapon_lowered(not weapon_lowered)
     if fly_mode: return
@@ -1365,7 +1521,7 @@ func _unhandled_input(event: InputEvent) -> void:
     if ControllerInput.pressed(event,"aim"):
         field_handling.cancel(self)
         set_weapon_lowered(false)
-        ads = not weapon_id.is_empty() and not weapon_input_locked and not reloading and not bolt_cycle_active and stun_remaining <= 0.0 and not (extraction_mode and (healing_active or mantle_active))
+        ads = _can_aim()
         if is_instance_valid(crosshair) and ads: crosshair.visible = false
 
 func _physics_process(delta: float) -> void:
@@ -1378,6 +1534,7 @@ func _physics_process(delta: float) -> void:
     if not alive:
         if drone_stun_active or stun_remaining > 0.0:
             clear_stun()
+        if restart_handled: _tick_fallen(delta)
         return
 
     _tick_coffee_boost(delta)
@@ -1393,6 +1550,8 @@ func _physics_process(delta: float) -> void:
         _restore_stun_status()
     if stun_remaining > 0.0 or bolt_cycle_active or field_handling.check.active or (extraction_mode and healing_active):
         ads = false
+    elif not ads and _controller_gameplay_allowed() and ControllerInput.down("aim") and _can_aim():
+        ads = true
 
     if fly_mode:
         _tick_blocked_weapon(delta)
@@ -1400,9 +1559,21 @@ func _physics_process(delta: float) -> void:
         return
 
     var jump_down: bool = _controller_gameplay_allowed() and ControllerInput.down("jump") and (extraction_mode or not _is_legacy_stunned())
-    if mantle_active:
+    var climbing_armed := false
+    # Aim pressed part-way up a chest-to-neck climb: the right hand lets go of the edge and brings
+    # the gun up; the left finishes the climb.
+    if mantle_active and parkour_enabled and parkour.can_draw() and _controller_gameplay_allowed() and ControllerInput.down("aim") and not reloading and not weapon_id.is_empty():
+        parkour.draw(self)
+    if mantle_active and _armed_climb():
+        # One hand on the edge, the other on the gun: the body is carried, and the gun goes on
+        # being aimed and fired by the rest of this tick.
+        climbing_armed = true
+        sprinting = false
+        _tick_stamina(delta, false, false)
+        _process_mantle(delta)
+    elif mantle_active:
         _tick_blocked_weapon(delta)
-        if extraction_mode:
+        if extraction_mode or parkour_enabled:
             sprinting = false
             _tick_stamina(delta, false, false)
         _process_mantle(delta)
@@ -1421,10 +1592,8 @@ func _physics_process(delta: float) -> void:
     if _is_legacy_stunned() and damage_flash < 0.25:
         damage_color = Color(0.09, 0.31, 0.72, minf(0.13, stun_remaining * 0.12))
     damage_rect.color = damage_color
-    if is_instance_valid(tactical_crosshair):
-        tactical_crosshair.ticks_visible = is_instance_valid(crosshair) and crosshair.visible
-        if not weapon_id.is_empty():
-            tactical_crosshair.set_spread(_get_shot_spread(), camera.fov)
+    _tick_crosshair()
+    _tick_sight_note(delta)
 
     if reloading:
         reload_time += delta
@@ -1432,9 +1601,10 @@ func _physics_process(delta: float) -> void:
         if reload_time >= reload_duration:
             _finish_reload()
 
-    ads_blend = move_toward(ads_blend, 1.0 if ads and not reloading else 0.0, delta * float(weapon_definition.ads_speed))
-    # Eased like other shooters' aim-in, so the zoom settles instead of stopping dead.
-    camera.fov = lerpf(73.0, float(weapon_definition.ads_fov), smoothstep(0.0, 1.0, ads_blend))
+    # (Up a climb, one-handed, the gun comes to the eye quickly but slower than on the ground.)
+    ads_blend = move_toward(ads_blend, 1.0 if ads and not reloading else 0.0, delta * float(weapon_definition.ads_speed) * (parkour.armed_raise if _armed_climb() else 1.0))
+    # The zoom follows the same raise as the gun, so both arrive together; a shot widens it a hair.
+    camera.fov = lerpf(FovSettings.hip_fov_v(), float(weapon_definition.ads_fov), _aim_weight()) + aim_feel.zoom
     _update_aim_focus()
 
     var gameplay_allowed: bool = _controller_gameplay_allowed()
@@ -1454,7 +1624,11 @@ func _physics_process(delta: float) -> void:
     if jump_down and not jump_was_down: _prone_requested = false
     if sprint_requested and field_handling.check.active:
         field_handling.cancel(self)
-    if _advance_ground_movement(delta, input_vec, sprint_requested, crouch_requested, jump_down):
+    # On a side or the back he rolls back onto the belly before he crawls, the way he is looking.
+    if prone and not prone_roll.on_belly():
+        if input_vec.length() > 0.2: prone_roll.to_belly()
+        input_vec = Vector2.ZERO
+    if not climbing_armed and _advance_ground_movement(delta, input_vec, sprint_requested, crouch_requested, jump_down) and not _sliding():
         _tick_blocked_weapon(delta)
         return
 
@@ -1504,6 +1678,7 @@ func reset_survival() -> void:
     _jump_recovery = 0.0
     _air_speed_limit = 0.0
     _movement_was_grounded = false
+    if parkour_enabled: parkour.reset(self)
     if mantle_active:
         collision_layer = mantle_saved_layer
         collision_mask = mantle_saved_mask
@@ -1573,8 +1748,10 @@ func movement_speed() -> float:
             speed *= lerpf(1.0, 0.85, cargo_load_ratio)
         else:
             speed *= lerpf(1.0, 0.90, cargo_load_ratio)
-    if ads_blend > 0.5:
-        speed *= 0.72
+    elif parkour_enabled:
+        # (A little slower on a pitched roof, as on any slope where the footing is uncertain.)
+        speed = (CROUCH_SPEED if crouching else speed) * parkour.pace() * lerpf(1.0, INCLINE_PACE, _incline())
+    speed *= lerpf(1.0, AimFeel.aimed_pace(aim_feel.mass), _aim_weight())
     if extraction_mode and medical.leg_impaired():
         speed *= 0.55
     if extraction_mode and healing_active:
@@ -1620,7 +1797,7 @@ func _crouch_capsule_clear() -> bool:
 ## Controller: tap B crouches, hold it to go prone. The tap toggle has already
 ## run on the press, so the hold undoes it to keep both stances independent.
 func _tick_pad_prone(delta: float, gameplay_allowed: bool) -> void:
-    if not extraction_mode or not gameplay_allowed or is_swimming or not ControllerInput.gamepad_active() or not ControllerInput.down("crouch"):
+    if not (extraction_mode or parkour_enabled) or not gameplay_allowed or is_swimming or not ControllerInput.gamepad_active() or not ControllerInput.down("crouch"):
         _pad_crouch_hold = 0.0
         _pad_prone_fired = false
         return
@@ -1681,9 +1858,15 @@ func _update_stance(delta: float, requested: bool) -> void:
                 _set_crouch_state(true)
         elif crouching and _can_stand():
             _set_crouch_state(false)
+    prone_roll.tick(delta, prone)
     if is_instance_valid(head):
-        var target := PRONE_HEAD_HEIGHT if prone else (CROUCH_HEAD_HEIGHT if crouching else STANDING_HEAD_HEIGHT)
+        var target := prone_roll.eye_height(PRONE_HEAD_HEIGHT) if prone else (CROUCH_HEAD_HEIGHT if crouching else STANDING_HEAD_HEIGHT)
         head.position.y = move_toward(head.position.y, target, maxf(delta, 0.0) * 4.40)
+        if prone:
+            # Rolled onto the back he is looking up; and whichever way he lies, the look stays
+            # inside what the neck allows lying that way.
+            var limits: Vector2 = prone_roll.pitch_range()
+            head.rotation.x = clampf(maxf(head.rotation.x, lerpf(head.rotation.x, prone_roll.least_pitch(), minf(delta * 6.0, 1.0))), limits.x, limits.y)
 
 func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested: bool, crouch_requested: bool, jump_down: bool) -> bool:
     delta = maxf(0.0, delta)
@@ -1692,7 +1875,7 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
     if drone_stun_active and stun_remaining > 0.0:
         sprint_requested = false
     if mantle_active:
-        if extraction_mode:
+        if extraction_mode or parkour_enabled:
             _tick_stamina(delta, false, false)
         _process_mantle(delta)
         jump_was_down = jump_down
@@ -1710,12 +1893,26 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
     _ground_contact_time = _ground_contact_time + delta if grounded else 0.0
     if not grounded and _movement_was_grounded:
         _air_speed_limit = Vector2(velocity.x, velocity.z).length()
+    if parkour_enabled and parkour.tick_timed(self, delta, input_vec, crouch_requested, jump_down):
+        # A slide or a roll owns the body.
+        _tick_stamina(delta, false, false)
+        _movement_was_grounded = is_on_floor()
+        jump_was_down = jump_down
+        return true
     var stamina_before_move := stamina
     var recovery_delay_before_move := _stamina_recovery_delay
     var exhausted_before_move := _sprint_exhausted
     if extraction_mode:
         _update_stance(delta, crouch_requested)
         _tick_stamina(delta, sprint_requested, _can_sprint(input_vec))
+    elif parkour_enabled:
+        # Moves cost stamina here; running does not.
+        _update_stance(delta, crouch_requested)
+        _tick_stamina(delta, false, false)
+        sprinting = sprint_requested and _can_sprint(input_vec) and parkour.pace() >= 1.0
+        if crouching and parkour.try_hang(self, input_vec):
+            jump_was_down = jump_down
+            return true
     else:
         sprinting = sprint_requested and _can_sprint(input_vec)
     var basis := global_transform.basis
@@ -1728,13 +1925,19 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
     velocity.z = horizontal.y
     var jump_pressed := jump_down and not jump_was_down
     var jumped_this_tick := false
-    if jump_pressed and _jump_recovery <= 0.0 and _try_start_mantle(wish):
+    if parkour_enabled:
+        jump_pressed = parkour.pressed(self)
+        if parkour.try_start(self, wish, jump_pressed):
+            jump_was_down = jump_down
+            return true
+    elif jump_pressed and _jump_recovery <= 0.0 and _try_start_mantle(wish):
         jump_was_down = jump_down
         return true
-    if not grounded:
+    if not grounded and not (parkour_enabled and parkour.late_jump(self)):
         velocity.y -= gravity * delta
     else:
-        var can_jump := jump_pressed and _jump_recovery <= 0.0 and _ground_contact_time >= JUMP_GROUND_SETTLE
+        var can_jump := jump_pressed and _jump_recovery <= 0.0 and (parkour_enabled or _ground_contact_time >= JUMP_GROUND_SETTLE)
+        if parkour_enabled: can_jump = can_jump and not crouching
         if extraction_mode:
             can_jump = can_jump and not crouching and not healing_active and not medical.leg_impaired() and not _is_legacy_stunned() and stamina >= JUMP_STAMINA_COST
         if can_jump:
@@ -1744,6 +1947,7 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
             _air_speed_limit = horizontal.length()
             _ground_contact_time = 0.0
             sprinting = false
+            if parkour_enabled: parkour.jumped(self, horizontal.length())
             if extraction_mode:
                 _spend_stamina(JUMP_STAMINA_COST)
         else:
@@ -1754,6 +1958,7 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
     var moved_from := global_position
     move_and_slide()
     _free_corner_lock(wish, moved_from)
+    if parkour_enabled and is_on_floor(): parkour.stride(self, moved_from)
     if grounded and Vector2(velocity.x, velocity.z).length_squared() < 0.01:
         # Holding sprint into a wall must not spend stamina or keep the weapon in
         # its sprint pose. Preserve pre-frame recovery state when no sprint occurred.
@@ -1762,7 +1967,9 @@ func _advance_ground_movement(delta: float, input_vec: Vector2, sprint_requested
             _stamina_recovery_delay = recovery_delay_before_move
             _sprint_exhausted = exhausted_before_move
         sprinting = false
-    if not grounded and is_on_floor() and impact_speed > 3.0:
+    if parkour_enabled:
+        if not grounded and is_on_floor() and not jumped_this_tick: parkour.landed(self, impact_speed, crouch_requested)
+    elif not grounded and is_on_floor() and impact_speed > 3.0:
         var severity := clampf((impact_speed - 3.0) / 9.0, 0.0, 1.0)
         _landing_recovery = lerpf(0.14, 0.38, severity)
         _jump_recovery = LANDING_JUMP_LOCK + severity * 0.12
@@ -1833,8 +2040,20 @@ func _advance_horizontal_velocity(current: Vector2, target: Vector2, grounded: b
         rate *= lerpf(1.0, 0.76, cargo_load_ratio)
     if crouching:
         rate *= 0.85
+    # On a pitched roof the footing is worse: a little less grip, so starting, stopping and turning
+    # take a touch longer (a tiny bit skaty: the owner, 2026-12-16).
+    rate *= lerpf(1.0, INCLINE_GRIP, _incline())
     # A single vector step avoids faster diagonal acceleration and braking.
     return current.move_toward(target, rate * delta)
+
+## How far the ground underfoot is between level and a steep roof, 0..1: nothing under 8 degrees,
+## all of it at 35 (only where parkour is on, so the rest of the game moves as it did).
+const INCLINE_GRIP := 0.80
+const INCLINE_PACE := 0.88
+func _incline() -> float:
+    if not parkour_enabled or not is_on_floor(): return 0.0
+    var slope := rad_to_deg(get_floor_normal().angle_to(Vector3.UP))
+    return clampf(inverse_lerp(8.0, 35.0, slope), 0.0, 1.0)
 
 func _try_step_up(horizontal_motion: Vector3) -> bool:
     if horizontal_motion.length_squared() < 0.000001 or not is_on_floor():
@@ -1861,7 +2080,7 @@ func _try_step_up(horizontal_motion: Vector3) -> bool:
         return false
     global_position.y += lift
     # Keep the eye position continuous; stance smoothing catches up after the step.
-    if extraction_mode and is_instance_valid(head):
+    if (extraction_mode or parkour_enabled) and is_instance_valid(head):
         head.position.y -= lift
     return true
 
@@ -1872,6 +2091,11 @@ func _set_fly_mode(enabled: bool) -> void:
     fly_mode = enabled
     lean_controller.reset(self)
     velocity = Vector3.ZERO
+    if parkour_enabled: parkour.reset(self)
+    if mantle_active:
+        # A climb has the collision off; flying must not remember that as the normal state.
+        collision_layer = mantle_saved_layer
+        collision_mask = mantle_saved_mask
     mantle_active = false
     ads = false
     reloading = false
@@ -1927,6 +2151,7 @@ func _process_fly_mode(delta: float) -> void:
     velocity = Vector3.ZERO
 
 func _try_start_mantle(wish: Vector3) -> bool:
+    if parkour_enabled: return parkour.try_start(self, wish, true)
     if _jump_recovery > 0.0 or velocity.y < -3.5:
         return false
     if extraction_mode and (crouching or healing_active or reloading or medical.leg_impaired() or _is_legacy_stunned() or stamina < MANTLE_STAMINA_COST):
@@ -2001,6 +2226,9 @@ func _try_start_mantle(wish: Vector3) -> bool:
     return true
 
 func _process_mantle(delta: float) -> void:
+    if parkour.has_path():
+        parkour.advance(self, delta)
+        return
     mantle_elapsed += delta
     var amount: float = clampf(mantle_elapsed / mantle_duration, 0.0, 1.0)
     var smooth_amount: float = amount * amount * (3.0 - 2.0 * amount)
@@ -2231,18 +2459,25 @@ func _advance_weapon_fire(delta: float) -> void:
         fire_cooldown = maxf(0.0, fire_cooldown)
         return
     var automatic: bool = str(weapon_definition.mode) == "auto"
+    # A brief AKANE tap can end just before the next permitted shot. Keep one
+    # press through that recovery window, only while the pistol can be used.
+    var keep_tap := (
+        weapon_id == "akane" and _semi_buffer_remaining > 0.0 and fire_cooldown <= 0.10
+        and _sprint_fire_delay <= 0.0 and weapon_lower_blend <= 0.05 and chambered
+        and _weapon_handling_allowed() and _weapon_ready_for_input()
+    )
     if pressed and not automatic:
         _semi_buffer_remaining = clampf(maxf(0.10, _sprint_fire_delay + 0.05), 0.10, 0.40)
-    elif not held:
+    elif not held and not keep_tap:
         _semi_buffer_remaining = 0.0
     else:
         _semi_buffer_remaining = maxf(0.0, _semi_buffer_remaining - delta)
     if field_handling.check.active:
         _semi_buffer_remaining = 0.0
         return
-    if reloading or weapon_input_locked or mantle_active or is_swimming or not alive:
+    if reloading or weapon_input_locked or (mantle_active and not _armed_climb()) or is_swimming or not alive:
         _semi_buffer_remaining = 0.0
-    var wants_shot: bool = held if automatic else (pressed or (held and _semi_buffer_remaining > 0.0))
+    var wants_shot: bool = held if automatic else (pressed or ((held or keep_tap) and _semi_buffer_remaining > 0.0))
     # A click can begin and end between physics ticks.
     wants_shot = wants_shot or pressed
     if not wants_shot or not _controller_gameplay_allowed():
@@ -2353,6 +2588,8 @@ func _reset_recoil() -> void:
     recoil_yaw = 0.0
     recoil_burst_shots = 0
     _recoil_idle_time = 10.0
+    aim_feel.reset()
+    if is_instance_valid(aim_pivot): aim_pivot.rotation = Vector3.ZERO
 
 func _tick_recoil(delta: float) -> void:
     _recoil_idle_time += delta
@@ -2365,9 +2602,19 @@ func _tick_recoil(delta: float) -> void:
     recoil_pitch = maxf(0.0, (recoil_pitch + spring * delta) * decay)
     recoil_velocity = (recoil_velocity - frequency * spring * delta) * decay
     recoil_yaw *= exp(-12.0 * delta)
+    # The kick rises over a few ticks. Most of it is the player's own aim from then on; the rest,
+    # with the breathing and the walk, is on the aim pivot and settles by itself.
+    var climb := aim_feel.take_climb(delta)
+    if climb != Vector2.ZERO and is_instance_valid(head):
+        head.rotation.x = clampf(head.rotation.x + climb.x, deg_to_rad(-84.0), deg_to_rad(84.0))
+        rotate_y(climb.y)
+    var steady := 0.35 if prone else (0.6 if crouching else 1.0)
+    aim_feel.motion = 0.35 if bool(get_meta("reduced_motion", false)) else 1.0
+    aim_feel.tick(delta, _aim_weight(), Vector2(velocity.x, velocity.z).length(), steady, stamina / maxf(max_stamina, 1.0), _sight_magnification())
+    if is_instance_valid(aim_pivot): aim_pivot.rotation = Vector3(aim_feel.offset.x, aim_feel.offset.y, aim_feel.roll + prone_roll.roll)
 
 func _apply_shot_recoil() -> void:
-    var aiming: float = smoothstep(0.0, 1.0, ads_blend)
+    var aiming: float = _aim_weight()
     var vertical: float = lerpf(float(weapon_definition.recoil_hip), float(weapon_definition.recoil_ads), aiming)
     var settled: float = lerpf(1.0, 0.82, float(crouching))
     var fatigue: float = 1.0 + (1.0 - clampf(stamina / maxf(max_stamina, 1.0), 0.0, 1.0)) * 0.15
@@ -2376,38 +2623,70 @@ func _apply_shot_recoil() -> void:
     var pattern: Array = weapon_definition.get("recoil_pattern", [-0.3, 0.2, 0.6, 0.3, -0.5, -0.7, -0.2, 0.4])
     var lateral: float = float(pattern[recoil_burst_shots % pattern.size()]) * float(weapon_definition.get("recoil_horizontal", 0.12))
     lateral *= lerpf(1.25, 1.0, aiming) * settled * fatigue
-    # Permanent aim displacement belongs to the player; visual spring recovery
-    # never drags a mouse correction back toward an old aim angle.
-    head.rotation.x = clampf(head.rotation.x + deg_to_rad(vertical * settled * fatigue * burst), deg_to_rad(-84.0), deg_to_rad(84.0))
-    rotate_y(deg_to_rad(lateral))
+    # Permanent aim displacement belongs to the player; the part that recovers is
+    # kept apart from it, so a mouse correction is never dragged back (_tick_recoil).
+    # One hand on a climb: the gun alone in the other kicks harder (7 to 14 %).
+    var one_hand: float = parkour.armed_recoil if _armed_climb() else 1.0
+    lateral *= one_hand
+    aim_feel.add_shot(vertical * settled * fatigue * burst * one_hand, lateral, aiming)
     recoil_yaw += deg_to_rad(lateral)
-    recoil_velocity += float(weapon_definition.get("visual_recoil_impulse", 0.5)) * lerpf(1.25, 1.0, aiming)
+    recoil_velocity += float(weapon_definition.get("visual_recoil_impulse", 0.5)) * lerpf(1.25, 1.0, aiming) * one_hand
     recoil_burst_shots += 1
     _recoil_idle_time = 0.0
 
 func _get_shot_spread() -> float:
-    var aiming: float = smoothstep(0.92, 1.0, ads_blend)
-    if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("is_sight_aligned") and not bool(uzi_viewmodel.call("is_sight_aligned")):
+    # By where the gun is seen to be: the last of the raise is already at the eye. A gun that
+    # should be there and is not (the hands are busy with it) shoots as from the hip.
+    var aiming: float = smoothstep(0.75, 0.97, _aim_weight())
+    if ads_blend >= 0.95 and is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("is_sight_aligned") and not bool(uzi_viewmodel.call("is_sight_aligned")):
         aiming = 0.0
     var spread: float = lerpf(float(weapon_definition.spread_hip), float(weapon_definition.spread_ads), aiming)
     var speed_ratio: float = clampf(Vector2(velocity.x, velocity.z).length() / maxf(walk_speed, 0.1), 0.0, 1.8)
     spread += speed_ratio * lerpf(0.0045, 0.0011, aiming)
-    if not is_on_floor(): spread += lerpf(0.018, 0.008, aiming)
+    var one_hand := _armed_climb()
+    # (On a one-handed climb he is held on the edge, not in the air: the climb's own figure below
+    # stands for both.)
+    if not is_on_floor() and not one_hand: spread += lerpf(0.018, 0.008, aiming)
     spread += minf(float(recoil_burst_shots), 10.0) * float(weapon_definition.get("spread_growth", 0.00010)) * lerpf(1.0, 0.35, aiming)
-    if crouching: spread *= 0.80
+    if crouching and not one_hand: spread *= 0.80
     if extraction_mode and medical.arm_impaired(): spread += 0.006
+    # The gun in one hand while the other holds the edge: 22 to 27 % less accurate.
+    if one_hand: spread *= parkour.armed_spread
+    # Lying on a side or the back, the gun is not braced on the ground.
+    if prone: spread *= prone_roll.spread_scale()
     return spread
+
+const ZOMBIE_PARTS := 1 << 20      # zombie_body.gd HIT_LAYER
 
 func _bullet_exclusions() -> Array[RID]:
     var excluded: Array[RID] = [get_rid()]
     for proxy: Node in get_tree().get_nodes_in_group("weapon_proxy_bodies"):
         if proxy is CollisionObject3D: excluded.append(proxy.get_rid())
+    # A zombie is shot by its parts (zombie_body.gd), not by the upright shape it walks in.
+    for zombie: Node in get_tree().get_nodes_in_group("zombies"):
+        if zombie is CollisionObject3D and zombie.has_method("has_hit_parts") and zombie.has_hit_parts(): excluded.append(zombie.get_rid())
     return excluded
 
 func _trace_bullet(origin: Vector3, end: Vector3, excluded: Array[RID]) -> Dictionary:
     var query := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8, excluded)
     query.collide_with_areas = true
-    return get_world_3d().direct_space_state.intersect_ray(query)
+    var space := get_world_3d().direct_space_state
+    var hit := space.intersect_ray(query)
+    if get_tree().get_first_node_in_group("zombies") == null: return hit
+    # The parts' layer is shared with the park's fruit, which are areas: bodies only here.
+    var parts := PhysicsRayQueryParameters3D.create(origin, hit.get("position", end), ZOMBIE_PARTS, excluded)
+    var part := space.intersect_ray(parts)
+    return hit if part.is_empty() else part
+
+## What a bullet tells it hit: the thing itself, or what it is a part of.
+func _bullet_target(collider: Object) -> Object:
+    if collider == null or collider.has_method("receive_bullet_hit") or collider.has_method("take_damage"): return collider
+    var above := (collider as Node).get_parent() if collider is Node else null
+    for _step: int in 2:
+        if above == null: break
+        if above.has_method("receive_bullet_hit"): return above
+        above = above.get_parent()
+    return collider
 
 func shoot() -> void:
     if field_handling.check.active: return
@@ -2416,7 +2695,7 @@ func shoot() -> void:
         fire_cooldown = maxf(fire_cooldown, 0.3)
         return
     if weapon_lower_blend > 0.05 or not _weapon_ready_for_input(): return
-    if weapon_input_locked or is_swimming or is_underwater or not alive or reloading or fire_cooldown > 0.000001 or _is_legacy_stunned() or sprinting or _sprint_fire_delay > 0.0 or (extraction_mode and (healing_active or mantle_active)):
+    if weapon_input_locked or is_swimming or is_underwater or not alive or reloading or fire_cooldown > 0.000001 or _is_legacy_stunned() or sprinting or _sprint_fire_delay > 0.0 or (prone and prone_roll.rolling()) or (extraction_mode and (healing_active or (mantle_active and not _armed_climb()))):
         return
     if _uses_manual_bolt() and not chambered and ammo > 0 and magazine_inserted:
         _start_bolt_cycle()
@@ -2459,14 +2738,12 @@ func shoot() -> void:
     elif bool(weapon_definition.get("closed_bolt", weapon_id != "uzi")):
         chambered = ammo > 0 and magazine_inserted
         bolt_locked = not chambered
-    _sync_inserted_magazine_record()
-    if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("set_bolt_locked"):
-        uzi_viewmodel.call("set_bolt_locked", bolt_locked)
+    _sync_weapon_magazine()
     fire_cooldown += 60.0 / maxf(float(weapon_definition.rpm), 1.0)
     muzzle_timer = 0.055
     weapon_kick = 1.0
     if not result.is_empty():
-        var collider: Object = result.get("collider") as Object
+        var collider: Object = _bullet_target(result.get("collider") as Object)
         var damage: float = randf_range(float(weapon_definition.damage_min), float(weapon_definition.damage_max))
         if collider and collider.has_method("receive_bullet_hit"):
             if collider.receive_bullet_hit(damage, self, result.position, direction): hit_marker = 0.14
@@ -2479,9 +2756,12 @@ func shoot() -> void:
     # Other viewmodels draw their own flash on the viewmodel layer.
     if weapon_id == "uzi" and is_instance_valid(impact_fx):
         impact_fx.show_muzzle_flare(muzzle, direction)
-    _add_camera_trauma(0.1)
+    # The jolt of the shot by calibre. Aimed, the kick itself shows it (weapon_aim_feel.gd): a
+    # shake of the picture would slide the near sight off the far one.
+    _add_camera_trauma(0.24 * aim_feel.punch * (1.0 - _aim_weight()))
     _apply_shot_recoil()
     if is_instance_valid(uzi_viewmodel): uzi_viewmodel.call("play_fire")
+    if weapon_id == "akane": _play_weapon_sound("fire")
     if _uses_manual_bolt(): _start_bolt_cycle(true)
     shot_fired.emit()
     _update_hud()
@@ -2545,6 +2825,9 @@ func _sync_inserted_magazine_record() -> void:
 
 func _sync_weapon_magazine() -> void:
     _sync_inserted_magazine_record()
+    if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("set_loaded_rounds"):
+        var magazine_empty := not magazine_inserted or ammo <= int(chambered)
+        uzi_viewmodel.call("set_loaded_rounds", ammo, magazine_empty)
     if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("set_magazine_inserted"):
         uzi_viewmodel.call("set_magazine_inserted", magazine_inserted)
     if is_instance_valid(uzi_viewmodel) and uzi_viewmodel.has_method("set_bolt_locked"):
@@ -2712,6 +2995,7 @@ func apply_stun(duration: float) -> bool:
         return false
     stun_remaining = clampf(duration, 0.25, 2.5)
     stun_immunity_remaining = stun_remaining + STUN_RECOVERY_IMMUNITY
+    if parkour_enabled: parkour.interrupt(self)
     drone_stun_active = false
     if is_instance_valid(drone_stun_fx):
         drone_stun_fx.call("clear")
@@ -2730,7 +3014,7 @@ func apply_drone_stun(duration: float = 3.0) -> bool:
     ads_blend = 0.0
     sprinting = false
     if is_instance_valid(camera):
-        camera.fov = 73.0
+        camera.fov = FovSettings.hip_fov_v()
     if is_instance_valid(uzi_viewmodel):
         uzi_viewmodel.call("set_ads_blend", 0.0)
     if not is_instance_valid(drone_stun_fx):
@@ -2772,7 +3056,7 @@ func set_wave(value: int) -> void:
     _update_hud()
 
 func _process(_delta: float) -> void:
-    if not extraction_mode and not alive and Input.is_key_pressed(KEY_ENTER):
+    if not extraction_mode and not restart_handled and not alive and Input.is_key_pressed(KEY_ENTER):
         get_tree().reload_current_scene()
 
 func _update_hud() -> void:
@@ -2782,9 +3066,29 @@ func _update_hud() -> void:
     if extraction_mode and not hud_health.is_visible_in_tree():
         return
     hud_health.text = "HP %d" % int(ceil(health))
+    hud_hunger.visible = hunger >= 0.0
+    if hud_hunger.visible:
+        hud_hunger.text = "HUNGER %d" % int(ceil(hunger))
+        # (default) Amber below 20, red at 0 while it eats into health.
+        hud_hunger.modulate = Color(1.0, 0.45, 0.4) if hunger <= 0.0 else Color(1.0, 0.78, 0.35) if hunger < 20.0 else Color.WHITE
     hud_ammo.text = "AMMO %d / %d" % [ammo, reserve]
     hud_kills.text = "KILLS %d" % kills
     hud_wave.text = "WAVE %d" % wave
+
+## The hunger number on the HUD (0-100). The map that runs the food reserve calls this.
+func set_hunger(value: float) -> void:
+    var shown := int(ceil(hunger))
+    hunger = clampf(value, 0.0, 100.0) if is_finite(value) else -1.0
+    if int(ceil(hunger)) != shown: _update_hud()
+
+## Health lost to hunger: slow, with no hit flash or camera shake; down at 0 like any other way.
+func starve(amount: float) -> void:
+    if not alive or not is_finite(amount) or amount <= 0.0:
+        return
+    var shown := int(ceil(health))
+    health = maxf(0.0, health - amount)
+    if health <= 0.0: _eliminate()
+    if int(ceil(health)) != shown or not alive: _update_hud()
 
 func apply_coffee_boost() -> void:
     if coffee_boost_remaining <= 0.0:
@@ -2826,15 +3130,60 @@ func _sync_medical_health() -> void:
     if medical.is_dead() and alive:
         _eliminate()
 
+## Down: the eyes sink to the ground and roll over, and the gun goes with them.
+func _tick_fallen(delta: float) -> void:
+    _fallen_for += delta
+    if is_instance_valid(tactical_crosshair): tactical_crosshair.ticks_visible = false
+    damage_flash = maxf(0.0, damage_flash - delta * 0.6)
+    if is_instance_valid(damage_rect): damage_rect.color = Color(0.45, 0.0, 0.0, clampf(damage_flash * 0.30, 0.0, 0.24))
+    var down := 1.0 - exp(-4.5 * maxf(_fallen_for - 0.08, 0.0))
+    if is_instance_valid(head): head.position.y = lerpf(head.position.y, 0.26, down * minf(delta * 9.0, 1.0))
+    if is_instance_valid(aim_pivot): aim_pivot.rotation = Vector3(0.10, 0.0, 0.95) * down
+    if is_instance_valid(weapon_posture):
+        weapon_posture.rotation = Vector3(-0.95, 0.10, 0.18) * down
+        weapon_posture.position = Vector3(0.06, -0.55, 0.06) * down
+    if is_instance_valid(camera): camera.fov = move_toward(camera.fov, FovSettings.hip_fov_v(), delta * 60.0)
+    if not is_on_floor(): velocity.y -= gravity * delta
+    velocity.x = move_toward(velocity.x, 0.0, friction * delta)
+    velocity.z = move_toward(velocity.z, 0.0, friction * delta)
+    move_and_slide()
+
+## On his feet again at `where`, whole, with a full magazine and at least `spare` rounds over.
+func restart_at(where: Vector3, spare: int) -> void:
+    if alive: return
+    alive = true
+    _fallen_for = 0.0
+    damage_flash = 0.0
+    _cancel_physical_reload()
+    ads = false
+    ads_blend = 0.0
+    if is_instance_valid(uzi_viewmodel): uzi_viewmodel.call("set_ads_blend", 0.0)
+    reset_survival()
+    head.rotation = Vector3.ZERO
+    velocity = Vector3.ZERO
+    global_position = where
+    magazine_inserted = true
+    chambered = weapon_id != "uzi"
+    bolt_locked = false
+    ammo = mag_size
+    reserve = maxi(reserve, spare)
+    fire_cooldown = 0.4
+    _sync_weapon_magazine()
+    if is_instance_valid(camera_trauma): camera_trauma.clear()
+    if is_instance_valid(hud_status): hud_status.text = "Ready"
+    if not test_input_override: Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+    _update_hud()
+
 func _eliminate() -> void:
     _cancel_bolt_cycle()
     health = 0.0
     alive = false
+    if parkour_enabled: parkour.interrupt(self)
     if is_instance_valid(face_drone_latch):
         face_drone_latch.release(null, "player_died")
     clear_stun()
     ads = false
     if is_instance_valid(ads_dot): ads_dot.visible = false
-    if is_instance_valid(hud_status): hud_status.text = "You were eliminated — press Enter to restart"
+    if is_instance_valid(hud_status): hud_status.text = "You went down" if restart_handled else "You were eliminated — press Enter to restart"
     Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
     died.emit()

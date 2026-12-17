@@ -1,0 +1,28 @@
+{
+  "item": "Benelli M4 Super 90 (US M1014, UK L128A1), 12 gauge semi-automatic (A.R.G.O. gas)",
+  "fetched": "2026-12-16",
+  "overall_length_mm": [
+    {"value": "889 collapsed / 1010 extended", "status": "published", "source": "Wikipedia Benelli M4 infobox; retailers (35 in / 40 in)"},
+    {"value": "telescopic stock shortens the gun by 130 mm", "status": "published", "source": "benelli.it M4 Telescopic Stock page"},
+    {"value": 1009, "status": "measured", "source": "benelli_it_m4_telescopic_stock.png at 1.48 px/mm (receiver rail pitch), stock extended"},
+    {"value": 979, "status": "measured", "source": "ukmod_l128a1_r004d172.jpg at 4.75 px/mm (EOTech length); stock in an intermediate position; +/-3%"}
+  ],
+  "height_mm": {"value": null, "status": "not published", "source": "measure from benelli_it image (gun bbox 289 px = 195 mm incl. pistol grip and ghost ring, stock extended) - measured, +/-2%"},
+  "width_mm": {"value": null, "status": "not published", "source": "-"},
+  "barrel_length_mm": [
+    {"value": 470, "status": "published", "source": "benelli.it (47 cm); Wikipedia (18.5 in)"}
+  ],
+  "sight_radius_mm": [
+    {"value": 597, "status": "published", "source": "M4 EXT only (23.5 in), retailer listing quoted in search results; standard M4 figure not found"}
+  ],
+  "rail": {"type": "MIL-STD-1913 Picatinny on receiver top", "length_mm": 135, "status": "measured: 14 cross-slots at 10 mm pitch on the benelli.it image (~200 px / 1.48); type published", "source": "Wikipedia; benelli.it image"},
+  "length_of_pull_mm": {"value": 360, "status": "published", "source": "benelli.it ('stock length' 360 mm); 14.38 in retailers"},
+  "mass_g": [
+    {"value": 3800, "status": "published", "source": "benelli.it, 47 cm barrel with telescopic stock (approx.)"},
+    {"value": 3820, "status": "published", "source": "Wikipedia"}
+  ],
+  "magazine_capacity": [
+    {"value": "7 (12/70) or 6 (12/76); 5+1 civilian US", "status": "published", "source": "benelli.it; Wikipedia"}
+  ],
+  "sights": {"value": "fixed blade front sight with side wings; adjustable ghost-ring (diopter) rear, optional luminous inserts", "status": "published", "source": "benelli.it"}
+}

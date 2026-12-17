@@ -1,0 +1,26 @@
+{
+  "item": "USMC M40A5",
+  "fetched": "2026-12-16",
+  "sources": {
+    "wikipedia": "https://en.wikipedia.org/wiki/M40_rifle (infobox and comparison table)",
+    "gap": "https://www.gaprecision.net/usmc-m40a5.html (specification list of the replica)"
+  },
+  "published": {
+    "overall_length_mm": {"value": 1124, "note": "44.25 in", "src": "wikipedia"},
+    "barrel_length_mm": {"value": 635, "note": "25 in, Schneider, threaded muzzle", "src": "wikipedia; gap also gives 25 in"},
+    "mass_kg": {"value": 7.5, "note": "with scope", "src": "wikipedia"},
+    "magazine_capacity": {"value": [5, 10], "note": "Badger Ordnance detachable box; Wikipedia gives 10, GA gives 5 or 10", "src": "wikipedia; gap"},
+    "stock": {"value": "McMillan A4", "src": "wikipedia; gap"},
+    "bottom_metal": {"value": "Badger Ordnance M5 DBM", "src": "gap"},
+    "scope": {"value": "Schmidt & Bender 3-12x50 PM II LP", "src": "wikipedia"},
+    "rail": {"value": "MIL-STD-1913 scope base on the action (30 MOA Badger per the earlier build notes) plus a short forward fore-end rail for the AN/PVS-22", "src": "wikipedia text; repo README"},
+    "twist": {"value": "1:12 in", "src": "gap"},
+    "thread": {"value": "5/8x24", "src": "gap"},
+    "muzzle_device_on_replica": {"value": "SureFire MB762SSAL brake", "src": "gap"}
+  },
+  "measured_from_photos": {
+    "scale_left_px_per_mm": {"value": 1.105, "photo": "m40a5_gap_left_side.png", "basis": "1124 mm OAL (approximate; replica)"},
+    "scale_right_px_per_mm": {"value": 1.109, "photo": "m40a5_gap_right_side.png", "basis": "1124 mm OAL (approximate; replica)"}
+  },
+  "not_found": ["published height and width", "McMillan A4 published length or length of pull", "sight radius (scoped rifle; not applicable)"]
+}

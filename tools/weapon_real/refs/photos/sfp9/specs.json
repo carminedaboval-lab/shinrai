@@ -1,0 +1,38 @@
+{
+  "item": "Heckler & Koch SFP9 (VP9 in the US); JSDF '9mm Pistol SFP9', the variant shown in JGSDF displays is the maritime SFP9 M",
+  "fetched": "2026-12-16",
+  "notes": "SFP9 standard = VP9 standard = VP9A1 K in size (186 mm / 104 mm barrel). VP9A1 F is the longer 197 mm / 115 mm model. 'status' is published (a source printed it) or measured (taken from a photo here).",
+  "overall_length_mm": [
+    {"value": 186, "status": "published", "source": "HK USA VP9 LE brochure, VP9A1 K column (7.32 in / 186 mm)"},
+    {"value": 186.5, "status": "published", "source": "Wikipedia 'Heckler & Koch VP9' infobox"}
+  ],
+  "height_mm": [
+    {"value": 130, "status": "published", "source": "HK USA VP9 LE brochure, VP9A1 K"},
+    {"value": 137.5, "status": "published", "source": "Wikipedia VP9 infobox (original VP9, includes magazine base)"},
+    {"value": 134, "status": "measured", "source": "commons_hk_sfp9.jpg, front-sight top to magazine base, 19.4 px/mm; mild perspective, +/-3 mm"}
+  ],
+  "width_mm": [
+    {"value": 33, "status": "published", "source": "HK USA VP9 LE brochure"},
+    {"value": 33.5, "status": "published", "source": "Wikipedia VP9 infobox"}
+  ],
+  "barrel_length_mm": [
+    {"value": 104, "status": "published", "source": "HK USA brochure VP9A1 K; Wikipedia (standard SFP9/VP9)"},
+    {"value": 115, "status": "published", "source": "HK USA brochure VP9A1 F (longer model, not the JSDF standard)"}
+  ],
+  "sight_radius_mm": [
+    {"value": 162, "status": "published", "source": "HK USA VP9 LE brochure, VP9A1 K (6.36 in)"},
+    {"value": 173, "status": "published", "source": "HK USA VP9 LE brochure, VP9A1 F"}
+  ],
+  "rail": {"type": "integral accessory rail on dust cover, Picatinny-compatible (3 cross slots visible in photos)", "length_mm": null, "status": "type from photos; length not published", "source": "hkusa_vp9a1k_left_optic.jpg, commons_hk_sfp9.jpg"},
+  "mass_g": [
+    {"value": 640, "status": "published", "source": "HK USA brochure, VP9A1 K, without magazine"},
+    {"value": 710, "status": "published", "source": "Wikipedia VP9 infobox, EU SFP9 with empty magazine"}
+  ],
+  "magazine_capacity": [
+    {"value": "15 / 17 / 20", "status": "published", "source": "heckler-koch.com SFP9 product page; HK USA brochure"},
+    {"value": 15, "status": "published", "source": "HK USA brochure, VP9A1 K"}
+  ],
+  "jsdf_service": {"value": "JGSDF designation '9mm Pistol SFP9'; HK states the Japanese forces introduced the SFP9M maritime pistol", "status": "published", "source": "Wikipedia VP9 article; HK Polizeipraxis 2022/2 p.17"},
+  "sfp9m_visual_differences": {"value": "anchor with Neptune trident on slide, more pronounced slide grooves, 'M' engraving; holster interfaces identical", "status": "published", "source": "HK Polizeipraxis 2022/2, Fig. 19"},
+  "trigger": {"value": "SFP9 SA striker, pull 22 +/- 5 N, travel 6 mm, reset 3 mm", "status": "published", "source": "heckler-koch.com SFP9 product page"}
+}

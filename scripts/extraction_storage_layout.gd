@@ -8,6 +8,7 @@ const POSITION := "storage_cell"
 const FOOTPRINTS := {
 	"cell": Vector2i(1, 2),
 	"bolt_cutters": Vector2i(1, 3),
+	"crowbar": Vector2i(1, 2),
 	"hammer": Vector2i(1, 2),
 	"wrench": Vector2i(1, 2),
 	"splint": Vector2i(1, 2),

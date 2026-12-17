@@ -1,0 +1,28 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/weapons/optics/sb_pm2_3_12/sb_pm2_3_12_geometry.glb" id="1"]
+[ext_resource type="Script" path="res://scripts/weapon_real_finish.gd" id="2"]
+
+[node name="TsurugiT12" type="Node3D"]
+script = ExtResource("2")
+metadata/real_counterpart = "Schmidt & Bender PM II 3-12x50 (M40A5 scope), first focal plane, P4FL style mrad reticle, 0.1 mrad clicks, two-turn elevation, side focus, illumination; Badger Ordnance 34 mm USMC rings 306-75"
+metadata/title = "TSURUGI / T-12 SCOPE"
+metadata/magnification = 12.0
+metadata/min_mag = 3.0
+metadata/max_mag = 12.0
+metadata/focal_plane = "first"
+metadata/eye_relief_m = 0.090
+metadata/aperture_radius_m = 0.0168
+metadata/field_of_view_deg_min_mag = 6.35
+metadata/field_of_view_deg_max_mag = 1.95
+metadata/reticle_shader = "res://assets/weapons/optics/sb_pm2_3_12/mrad_tree_reticle.gdshader"
+metadata/window_tint = Color(0.25, 0.48, 0.55, 0.12)
+metadata/sight_height_above_rail_m = 0.0269
+
+[node name="Geometry" parent="." instance=ExtResource("1")]
+
+[node name="RearSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.0269, -0.1736)
+
+[node name="FrontSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.0269, 0.1534)

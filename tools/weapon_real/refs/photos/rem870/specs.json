@@ -1,0 +1,26 @@
+{
+  "item": "Remington 870 pump-action 12 gauge, police/tactical configuration (870 Police Magnum / 870 Express Tactical) with magazine tube extension",
+  "fetched": "2026-12-16",
+  "overall_length_mm": [
+    {"value": "670-1280 (whole 870 line)", "status": "published", "source": "Wikipedia Remington Model 870 infobox (26.3-50.5 in)"},
+    {"value": 978, "status": "published", "source": "retailer listings for 870 Police Magnum 18 in barrel (38.5 in), quoted in search results"},
+    {"value": 975, "status": "published", "source": "Gun Tests review, measured 870 Police Magnum (38.4 in)"}
+  ],
+  "height_mm": {"value": null, "status": "not published", "source": "-"},
+  "width_mm": {"value": null, "status": "not published", "source": "-"},
+  "barrel_length_mm": [
+    {"value": "457-470 (18-18.5 in) typical police; 356 (14 in) also issued", "status": "published", "source": "Gun Tests (18.5 in Police Magnum); Wikipedia image caption (14 in Police Magnum)"},
+    {"value": "356-762 (whole line)", "status": "published", "source": "Wikipedia infobox"}
+  ],
+  "sight_radius_mm": {"value": null, "status": "not published", "source": "-"},
+  "rail": {"type": "none on standard Police; receiver Picatinny on MCS and some Tactical models (seen in usaf_mcs870.jpg)", "length_mm": null, "status": "from photos", "source": "usaf_mcs870.jpg"},
+  "length_of_pull_mm": {"value": 356, "status": "published", "source": "Gun Tests (14.0 in)"},
+  "mass_g": [
+    {"value": "3200-3600 (line)", "status": "published", "source": "Wikipedia infobox (7-8 lb)"},
+    {"value": 3290, "status": "published", "source": "Gun Tests, 870 Police Magnum unloaded (7.25 lb)"}
+  ],
+  "magazine_capacity": [
+    {"value": "4+1 standard tube; 6+1 (18 in) or 7+1 (20 in) with factory 2/3-round extension", "status": "published", "source": "Wikipedia infobox; retailer/Gun Tests listings quoted in search results"}
+  ],
+  "sights": {"value": "bead front, or rifle sights / ghost ring on police and tactical models", "status": "published", "source": "Wikipedia infobox"}
+}

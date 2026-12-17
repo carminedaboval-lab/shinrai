@@ -5,10 +5,21 @@ const Cans = preload("./extraction_canned_food.gd")
 const BASE_ENERGY := 0.006
 const BASE_FOOD := 0.004
 const BASE_WATER := 0.007
-const SOLID_IDS := ["garden_mikan", "garden_persimmon", "ration_bar"] + Cans.OPENED_IDS
+## Map 1's household food (extraction_household_items.gd), which never spawns in the park.
+const HOUSEHOLD_SOLID_IDS := ["retort_curry", "pack_rice", "cup_noodles", "hardtack", "rice_crackers"]
+const SOLID_IDS := ["garden_mikan", "garden_persimmon", "ration_bar"] + Cans.OPENED_IDS + HOUSEHOLD_SOLID_IDS
 const FOOD_INTOLERANCE_SECONDS := 60.0
 const FOOD_TIMER_EPSILON := 0.000001
 const PROVISIONS := {
+	# (default, 2026-12-16) Map 1 household food and drink, scaled against the mackerel tin (35):
+	# a curry pouch nearly a tin, dry things cost a little water, a biscuit tin well under a tin.
+	"retort_curry":{"food":30.0,"water":0.0,"energy":10.0},
+	"pack_rice":{"food":25.0,"water":0.0,"energy":10.0},
+	"hardtack":{"food":20.0,"water":-6.0,"energy":8.0},
+	"cup_noodles":{"food":18.0,"water":-4.0,"energy":6.0},
+	"rice_crackers":{"food":12.0,"water":-3.0,"energy":4.0},
+	"bottled_tea":{"food":0.0,"water":30.0,"energy":0.0},
+	"canned_coffee":{"food":0.0,"water":12.0,"energy":5.0},
 	"canned_mackerel_open":{"food":35.0,"water":-5.0,"energy":12.0},
 	"canned_peaches_open":{"food":25.0,"water":20.0,"energy":8.0},
 	"garden_mikan":{"food":10.0,"water":10.0,"energy":4.0},

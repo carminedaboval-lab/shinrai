@@ -1,0 +1,20 @@
+# Heckler & Koch MP5A5 / MP5A3 - measurement references
+
+Fetched 2026-12-16. Measuring only; nothing here ships.
+MP5A5 = retractable stock + "Navy" 3-round-burst trigger group (ambi pictogram selector); MP5A3 = retractable stock + SEF trigger group. Receiver, barrel, sights and stock are the same, so A3 photos are valid for the body.
+Side naming: muzzle pointing LEFT in the frame = the gun's LEFT side.
+Commons files fetched through the web-fetch tool (Wikimedia rate-limited direct downloads); HK USA PDF by web fetch.
+
+| File | View | Pixels | px/mm (feature) | Tilt / perspective | Source page | Direct file | Author | Licence |
+|---|---|---|---|---|---|---|---|---|
+| hkusa_brochure_mp5_right_stock_both_positions.jpg | RIGHT side, current HK MP5 with retractable stock, Navy ambi trigger group (A5 configuration), tri-lug barrel; shows stock extended (solid) and collapsed (ghosted). Best clean profile. | 2312x1105 | 2.91 (overall extended 700 mm = 2037 px, auto bbox from extended butt to muzzle) | square-on studio shot, white background | extracted from the HK USA MP5 LE brochure PDF p.2 | https://hk-usa.com/wp-content/uploads/2025/08/MP5-LE-Brochure.pdf (embedded image 3) | Heckler & Koch Inc. | manufacturer brochure; measuring only |
+| hkusa_mp5_le_brochure.pdf | 3 pages: technical data, dimension table and a LINE DRAWING of the right side with callouts A length, B height, C barrel, D sight radius | PDF | drawing scale from 700 mm or 340 mm sight radius | orthographic drawing | https://hk-usa.com/wp-content/uploads/2025/08/MP5-LE-Brochure.pdf | same | Heckler & Koch Inc. | manufacturer spec sheet |
+| commons_hk_mp5_nobg.png | RIGHT side, MP5A3 (slim forend, SEF group) stock collapsed, background removed | 1250x550 | 2.08 (overall collapsed 555 mm = 1156 px, auto bbox) | near square-on, slight downward camera | https://commons.wikimedia.org/wiki/File:HK_MP5_noBG.png | https://upload.wikimedia.org/wikipedia/commons/c/c0/HK_MP5_noBG.png | Dybdal / Mattes | CC BY-SA 3.0 |
+| commons_mp5a3.jpg | RIGHT side, same MP5A3 photo with original wooden background | 1200x504 | ~2.0 (same photo, different crop; not separately measured) | as above | https://commons.wikimedia.org/wiki/File:MP5A3.jpg | https://upload.wikimedia.org/wikipedia/commons/e/ec/MP5A3.jpg | User:Mattes | Public domain |
+| commons_hk_smgs_mpa2_cropped.jpg | LEFT side, MP5A2 (fixed stock; receiver/trigger group/front end same as A5) | 2454x783 | not scaled (muzzle may touch frame edge) | near square-on, slight tilt | https://commons.wikimedia.org/wiki/File:Heckler_%26_Koch_submachineguns_MPA2_(cropped).JPG | https://upload.wikimedia.org/wikipedia/commons/f/fe/Heckler_%26_Koch_submachineguns_MPA2_(cropped).JPG | Rizuan | CC BY-SA 4.0 |
+| commons_heckler_koch_mp5.jpg | LEFT side 3/4, MP5 with Navy trigger group, retractable stock | 1600x1200 | not scaled | perspective | https://commons.wikimedia.org/wiki/File:Heckler_%26_Koch_MP5.jpg | https://upload.wikimedia.org/wikipedia/commons/5/50/Heckler_%26_Koch_MP5.jpg | Samuli Silvennoinen | CC BY-SA 3.0 |
+| commons_hk_mp5_6110432280.jpg | close-up: left side Navy trigger group, pictogram selector, mag release, cocking area | 3674x2350 | not scaled | close-up | https://commons.wikimedia.org/wiki/File:HK_MP5_(6110432280).jpg | https://upload.wikimedia.org/wikipedia/commons/2/28/HK_MP5_%286110432280%29.jpg | Andre Gustavo Stumpf Filho | CC BY 2.0 |
+| commons_mp5side.png | LEFT side, flat vector DRAWING of an MP5A5-style gun (hand-made illustration, not a game render) | 1382x810 | not scaled | flat; proportions not trustworthy, use only to read the left-side layout | https://commons.wikimedia.org/wiki/File:MP5side.png | https://upload.wikimedia.org/wikipedia/commons/7/78/MP5side.png | Anynobody | CC BY-SA 3.0 |
+
+Not found: a high-resolution square-on LEFT-side photo of an MP5A5 on a plain background; top and front views (none on Commons). The HK.com product page has no dimension values in its HTML.
+Dropped after review: museum-case and field photos with heavy perspective.

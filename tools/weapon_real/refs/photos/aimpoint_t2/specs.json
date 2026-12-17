@@ -1,0 +1,36 @@
+{
+  "item": "Aimpoint Micro T-2, 2 MOA, with LRP mount + 39 mm spacer (item 200198, lower-1/3 co-witness)",
+  "key": "aimpoint_t2",
+  "fetched": "2026-12-16",
+  "status_legend": {"published": "manufacturer number", "measured": "measured by us from a photo here", "derived": "computed from published numbers"},
+  "dimensions": {
+    "length_sight_only_mm": {"value": 68, "inch": 2.7, "status": "published", "source": "aimpoint_micro_t2_rampart.pdf and data sheet (68 mm, 2 5/8 in)"},
+    "length_configured_mm": {"value": 79, "status": "published", "source": "data sheet art. 200170 (with standard mount and lens covers)"},
+    "width_mm": {"value": 41, "inch": 1.6, "status": "published", "source": "both sheets"},
+    "height_sight_only_mm": {"value": 36, "inch": 1.4, "status": "published"},
+    "height_configured_std_mount_mm": {"value": 47, "status": "published", "source": "data sheet (standard mount, art. 200170)"},
+    "optical_axis_above_rail_mm": {
+      "standard_mount_200170": {"value": 20, "status": "published"},
+      "LRP_200212": {"value": 20, "status": "published"},
+      "LRP_30mm_spacer_200197": {"value": 30, "status": "published"},
+      "LRP_33mm_spacer_200467": {"value": 33, "status": "published"},
+      "LRP_39mm_spacer_200198": {"value": 39, "inch": 1.5, "status": "published", "note": "lower-1/3 co-witness on AR-15; measured from top surface of the rail"},
+      "source": "aimpoint_micro_t2_rampart.pdf p.2, 'Height of Optical Axis'"
+    },
+    "height_overall_on_39mm_riser_mm": {"value": 57, "status": "derived", "note": "39 mm axis + half the 36 mm body (18 mm) = 57 mm to the top of the housing, covers closed; turret/cover hinges may add a little"},
+    "clear_aperture_mm": {"value": 18, "status": "published"},
+    "magnification": {"value": 1, "status": "published"},
+    "eye_relief": {"value": "unlimited", "status": "published"},
+    "mass_g_sight_only": {"value": 94, "status": "published", "note": "older sheet text says 84 g sight only / 105 g with mount; the technical table says 94 g with battery"},
+    "mass_g_configured": {"value": 130, "status": "published", "source": "data sheet, standard mount + lens covers"},
+    "rail_interface": {"value": "LRP (lever release) Picatinny clamp, integral Picatinny-style base on the sight", "status": "published"},
+    "riser_length_mm": {"value": null, "status": "not published"}
+  },
+  "adjustment": {"value": "1 click = 13 mm at 100 m (0.5 MOA); range +-1 m at 100 m", "status": "published"},
+  "battery": {"value": "CR2032, 50 000 h at setting 8; side-mounted cap", "status": "published"},
+  "controls": {"value": "rotary switch on the right turret, 4 NVD + 8 daylight settings", "status": "published"},
+  "reticle": {"pattern": "single 2 MOA red dot, 650-655 nm", "status": "published", "file": null},
+  "measured_from_photos": {
+    "right_side_primaryarms_aimpoint_200198_03.jpg": {"px_per_mm": null, "scale_feature": "39 mm optical axis above mount base, or 68 mm body length", "caveat": "flip covers open and the QD lever extend the outline, so bbox scaling is invalid; measure by hand"}
+  }
+}

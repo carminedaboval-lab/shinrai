@@ -33,6 +33,78 @@ var magazine_reference := Transform3D.IDENTITY
 var magazine_rest := Transform3D.IDENTITY
 var assembly_reference := Transform3D.IDENTITY
 @export var optic_id := ""
+## Not-aiming hold (scripts/viewmodel_hip_hold.gd). Defaults leave every gun as it was; only a
+## gun's own scene turns it on (raiden_r56_viewmodel.tscn, 2026-12-16: scale 1.18, shift
+## (0.02, -0.04), turn (-4, 3, 3); was the shared hip_pos (0.190, -0.100, 0.100), hip_rot (-1.0,
+## -7.0, -3.8) deg = muzzle ~5 deg out to the right of its sight line). Undo: delete those three
+## lines from the scene.
+## Second pass, same day, Battlefield 6 framing: the scene now has hip_hold_turn_deg (0, 0, 2)
+## (first pass (-4, 3, 3): muzzle 4 down, 3 in, top in 3) and hip_frame_rear (0.645, 0.665): rear
+## sight 64.5 % across / 66.5 % down the screen, bore parallel to the view so the muzzle points at
+## the crosshair, top canted in 2 deg; scale 1.18 kept. Back to the first pass: delete the
+## hip_frame_rear line and set hip_hold_turn_deg back to Vector3(-4, 3, 3).
+@export var hip_hold_scale := 1.0
+@export var hip_hold_shift := Vector2.ZERO
+@export var hip_hold_turn_deg := Vector3.ZERO
+## Battlefield 6 framing (viewmodel_hip_hold.gd frame_like_reference, 2026-12-16 second pass).
+## Where the rear sight sits on screen (fraction, 0,0 top-left). Zero = off, the hold above is
+## used. When set, hip_hold_shift is not used and hip_hold_turn_deg is measured the same way.
+@export var hip_frame_rear := Vector2.ZERO
+## Support arm at the hip (2026-12-16, owner: the left arm "compared to how the arm was holding it
+## before"). The supplied rig's left shoulder sits 13 cm left of the eye and 36 cm below it, and its
+## elbow hangs straight under the wrist, so with the gun parallel to the view the forearm rose
+## almost vertically from the bottom of the screen and hid the hand. A shooter's support shoulder
+## is wider and his elbow goes down and OUT, so the forearm crosses in from the bottom-left.
+## hip_support_shoulder: where the left shoulder joint goes, camera axes (m, +x right, +y up,
+## -z ahead); zero = off. hip_support_elbow: the way the elbow points (camera axes). Hip only:
+## fades out as the gun comes up, so the aimed arms are the supplied ones.
+@export var hip_support_shoulder := Vector3.ZERO
+@export var hip_support_elbow := Vector3(-1.0, -0.45, 0.0)
+## Support hand on the handguard at the hip (see _support_wrap).
+@export var hip_support_roll_deg := 0.0
+@export var hip_support_pull := 0.0
+@export var hip_support_slide := 0.0
+var _support_reach := 0.0
+## Support hand on the handguard, 2026-12-16 (the M4's support fingers kept the supplied rig's tight
+## fist: it was animated to grip an UZI magazine). Measured on the bare hand with the supplied pose,
+## the palm hung under the handguard, tilted down from the wrist, its knuckles 5 to 9 cm below the
+## handguard's surface, so no finger bend could reach it. Fitted in the test yard by measuring
+## every finger joint's gap to the handguard over about 1,500 wrist turns and bends (scratch
+## search, 2026-12-16): the wrist lifts and turns the palm up under the handguard
+## (support_hand_turn_*), the fingers close round its far side with a loose curl, and the thumb
+## lies along its left side. The wrist stays where it was, on GripLeft.
+## Extra bend per finger joint [knuckle, middle, tip], degrees in the joint's own axes (y the
+## hinge, + closes), while the hand is on the handguard. viewmodel_hands.gd applies it.
+var support_finger_relax := {
+	"Left": {
+		# Owner 2026-12-16 evening: "a bit more wrapped around, it looks like it's resting in his
+		# palm": every joint closes further (was 35 / 25 / 15).
+		"Index": [Vector3(0, 48, 0), Vector3(0, 36, 0), Vector3(0, 22, 0)],
+		"Middle": [Vector3(0, 50, 0), Vector3(0, 38, 0), Vector3(0, 22, 0)],
+		"Ring": [Vector3(0, 52, 0), Vector3(0, 38, 0), Vector3(0, 22, 0)],
+		"Pinky": [Vector3(0, 54, 0), Vector3(0, 38, 0), Vector3(0, 22, 0)],
+		"Thumb": [Vector3(0, 30, -15), Vector3.ZERO, Vector3.ZERO],
+	},
+}
+## The support thumb at the hip (blended in by the hip support-arm weight, so aimed it is the
+## "Thumb" entry above). The hip hand is rolled under the handguard (hip_support_roll_deg) and
+## turned differently at the wrist, so the aimed thumb bend left it hanging below the handguard and
+## 40-60 mm out in the air there (owner 2026-12-17: "it's the thumb that is off", right when aimed).
+## Fitted with tests/probe_m4_support_thumb.gd to the aimed thumb's relation: pad mid-height on the
+## handguard's left side (distal y 58 mm both ways, rail top 86), 3 mm closest gap, pointing forward.
+## Knuckle y bends the thumb up toward the rail, z swings it in (+) or out (-) from the gun's side.
+var support_thumb_hip: Array = [Vector3(0, 48, -6), Vector3.ZERO, Vector3.ZERO]
+var _thumb_hip_weight := 0.0
+## World scale of the arms and hands: MODEL_SCALE, the supplied rig's 1.48x. 1.0 would be life
+## size, as on the Glock, but at life size the supplied shoulders leave the support hand hanging
+## well short of the handguard (tried 2026-12-16); it needs the Glock's kind of shoulder fit first.
+@export_range(0.5, 2.0, 0.01) var hand_world_scale := MODEL_SCALE
+## The support hand's own turn at the wrist on the handguard, degrees in the hand bone's axes:
+## aimed, and at the hip (blended by the hip support-arm weight).
+var support_hand_turn_deg := Vector3(-40, -40, -10)
+var support_hand_turn_hip_deg := Vector3(-20, -45, 0)   # owner: "twist the wrist a bit" (y was -30)
+var _guard_weight := 1.0
+const HipHold = preload("res://scripts/viewmodel_hip_hold.gd")
 var reticle_material: ShaderMaterial
 var prism_view: Node
 var gameplay_camera: Camera3D
@@ -63,6 +135,9 @@ var _action_elapsed := 0.0
 var _action_duration := 0.08
 var _action_active := false
 var _optic_magnification := 1.0
+var _optic_magnified := false
+var _zoom_steps: Array[float] = [1.0]
+var _zoom_index := 0
 var _presentation_profile := "kite"
 
 func _resolve_part(metadata_key: String, fallback_names: Array[String]) -> Node3D:
@@ -117,7 +192,30 @@ func get_ads_eye_relief() -> float:
 		return float(Catalog.WEAPONS.get(weapon_key, {}).get("iron_eye_relief_m", 0.205))
 	var optics: Dictionary = Catalog.OPTICS.get(optic_id, {})
 	var magnification := float(optics.get("magnification", 3.0 if optic_id == "prism_01" else 1.0))
-	return clampf(float(optics.get("eye_relief_m", 0.115 if magnification > 1.0 else 0.17)), 0.06, 0.35)
+	var relief := float(optics.get("eye_relief_m", 0.115 if magnification > 1.0 else 0.17))
+	if is_instance_valid(optic_model) and optic_model.has_meta("window_tint"):
+		# Real-counterpart sights: published eye relief, or the gun's cheek weld for a 1x.
+		relief = Catalog.sight_eye_relief(weapon_key, optic_id, optic_model.position.z + (optic_model.get_node("RearSight") as Node3D).position.z)
+	# The camera's near plane is 12 mm: an ACOG's 38 mm is real and fits.
+	return clampf(relief, 0.03, 0.40)
+
+## Zoom of the sight now (1 for irons and red dots); what the look speed follows.
+func get_sight_magnification() -> float:
+	if optic_id.is_empty() or _zoom_steps.is_empty(): return 1.0
+	return _zoom_steps[_zoom_index]
+
+## The marked powers of the mounted sight's ring (one entry: fixed power).
+func get_zoom_steps() -> Array[float]:
+	return _zoom_steps.duplicate()
+
+## Turns the power ring one mark up (+1) or down (-1). False at the end of the ring or on a
+## fixed-power sight.
+func step_zoom(direction: int) -> bool:
+	if optic_id.is_empty() or _zoom_steps.size() < 2: return false
+	var next := clampi(_zoom_index + signi(direction), 0, _zoom_steps.size() - 1)
+	if next == _zoom_index: return false
+	_zoom_index = next
+	return true
 
 func get_sight_world_points() -> PackedVector3Array:
 	if is_instance_valid(optic_model):
@@ -249,11 +347,20 @@ func _load_bundled_model() -> void:
 		var bone_name := skeleton.get_bone_name(id)
 		if bone_name.begins_with("DEF-") and bone_name.contains(".L") and (bone_name.contains("f_") or bone_name.contains("thumb")):
 			_closed_fingers[id] = skeleton.get_bone_pose(id)
+	# Hands at true size, as on the Glock (2026-12-16): the supplied rig is drawn 1.48x life size,
+	# and the bare hands at that size are half as long again as the handguard is round, so the
+	# fingers could not close on it. Scale the rig about the firing hand: the gun, its sights and
+	# the aim stay exactly where they were (pistol_candidate_viewmodel.gd does the same).
+	if not is_equal_approx(hand_world_scale, MODEL_SCALE):
+		var palm_before := to_local(skeleton.global_transform * skeleton.get_bone_global_pose(right_hand_bone).origin)
+		imported_root.scale = Vector3.ONE * hand_world_scale
+		var palm_after := to_local(skeleton.global_transform * skeleton.get_bone_global_pose(right_hand_bone).origin)
+		imported_root.position += palm_before - palm_after
 	assembly = assembly_scene.instantiate() as Node3D
 	imported_root.add_child(assembly)
 	if not _validate_assembly():
 		return
-	assembly.basis = Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE / MODEL_SCALE)
+	assembly.basis = Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE / hand_world_scale)
 	var palm_world := skeleton.global_transform * skeleton.get_bone_global_pose(right_hand_bone).origin
 	var palm_model := imported_root.to_local(palm_world)
 	assembly.position = palm_model - assembly.basis * assembly.get_node("GripRight").position
@@ -283,11 +390,21 @@ func _load_bundled_model() -> void:
 	assembly_reference = global_transform.affine_inverse() * assembly.global_transform
 	magazine_reference = skeleton.get_bone_global_pose(body_bone).affine_inverse() * skeleton.get_bone_global_pose(magazine_bone)
 	_prepare_imported_nodes(assembly)
+	AimFeel.open_peep(assembly, weapon_key)
 	_fitted = true
 	_rig_base_transform = imported_root.transform
 	if not set_optic(optic_id):
 		_fail("Owned optic model is unavailable")
 		return
+	# Not-aiming hold, per gun (2026-12-16). Off unless the gun's scene sets hip_hold_scale > 1.
+	if hip_hold_scale > 1.0:
+		var grip_local: Vector3 = assembly_reference * (assembly.get_node("GripRight") as Node3D).position
+		var hold: Array = HipHold.reframe(hip_pos, hip_rot, ads_rot, grip_local, hip_hold_scale, hip_hold_shift, hip_hold_turn_deg)
+		if hip_frame_rear != Vector2.ZERO:
+			hold = HipHold.frame_like_reference(hip_pos, hip_rot, ads_rot, grip_local, rear_sight_point.position,
+					hip_hold_scale, hip_frame_rear, hip_hold_turn_deg, HipHold.screen_aspect(self))
+		hip_pos = hold[0]
+		hip_rot = hold[1]
 	var modifier := PoseModifier.new()
 	modifier.viewmodel = self
 	skeleton.add_child(modifier)
@@ -323,6 +440,13 @@ func set_optic(id: String) -> bool:
 			replacement.free()
 			return false
 	_optic_magnification = float(Catalog.OPTICS[id].get("magnification", 3.0 if id == "prism_01" else 1.0)) if not id.is_empty() else 1.0
+	_zoom_steps = [1.0]
+	if not id.is_empty(): _zoom_steps = Catalog.zoom_steps(id)
+	_optic_magnified = float(_zoom_steps.max()) > 1.0
+	_zoom_index = 0
+	for step: int in _zoom_steps.size():
+		if absf(_zoom_steps[step] - _optic_magnification) < absf(_zoom_steps[_zoom_index] - _optic_magnification): _zoom_index = step
+	_optic_magnification = _zoom_steps[_zoom_index]
 	optic_id = id
 	if not _fitted:
 		return true
@@ -338,17 +462,24 @@ func set_optic(id: String) -> bool:
 	reticle_material = null
 	if not id.is_empty():
 		optic_model = replacement
+		# Along the rail to where this sight belongs on this gun (catalogue optic_rail_offset_m).
+		optic_model.position = Vector3(0.0, 0.0, Catalog.rail_offset(weapon_key, id))
 		optic_socket.add_child(optic_model)
 		_prepare_imported_nodes(optic_model)
+		var own_glass := PrismView.owns_glass(optic_model)
 		for mesh: MeshInstance3D in optic_model.find_children("*", "MeshInstance3D", true, false):
 			if str(mesh.name).contains("OpticGlass"):
 				if str(mesh.name).contains("Rear"):
-					reticle_material = ShaderMaterial.new()
-					reticle_material.shader = PrismReticle if _optic_magnification > 1.0 else Reticle
-					if _optic_magnification > 1.0:
+					reticle_material = PrismView.reticle_material_for(optic_model, _optic_magnified)
+					if _optic_magnified:
 						reticle_material.set_shader_parameter("eye_relief_m",get_ads_eye_relief())
-						reticle_material.set_shader_parameter("aperture_radius_m",float(Catalog.OPTICS[id].get("aperture_radius_m",0.0177 if id == "scope_01" else 0.0118)))
+						reticle_material.set_shader_parameter("aperture_radius_m",float(Catalog.OPTICS[id].get("aperture_radius_m",optic_model.get_meta("aperture_radius_m",0.0177 if id == "scope_01" else 0.0118))))
+						reticle_material.set_shader_parameter("magnification",_optic_magnification)
+						if optic_model.has_meta("reticle_calibration_mag"):
+							reticle_material.set_shader_parameter("calibration_magnification",float(optic_model.get_meta("reticle_calibration_mag")))
 					mesh.material_override = reticle_material
+				elif own_glass:
+					pass
 				else:
 					var glass := StandardMaterial3D.new()
 					glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -366,10 +497,12 @@ func set_optic(id: String) -> bool:
 	while ancestor != null and not ancestor is Camera3D:
 		ancestor = ancestor.get_parent()
 	gameplay_camera = ancestor as Camera3D
-	if _optic_magnification > 1.0 and gameplay_camera != null and reticle_material != null:
+	if _optic_magnified and gameplay_camera != null and reticle_material != null:
 		prism_view = PrismView.new()
 		add_child(prism_view)
 		prism_view.configure(gameplay_camera,reticle_material)
+		if PrismView.owns_glass(optic_model):
+			prism_view.field_half_tangent = float(Catalog.OPTICS[id].get("aperture_radius_m", 0.0118)) / maxf(get_ads_eye_relief(), 0.03) * 1.35
 	return true
 
 func _update_sight_alignment() -> void:
@@ -449,6 +582,12 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 		magazine_turn = rig.global_basis.inverse()*magazine_mesh.global_basis*source_basis.inverse()*rig.global_basis
 	if reticle_material != null and is_instance_valid(optic_model):
 		reticle_material.set_shader_parameter("sight_axis", optic_model.global_basis.z.normalized())
+		if _zoom_steps.size() > 1:
+			# The power ring turns in about a tenth of a second, not in one frame.
+			var wanted := _zoom_steps[_zoom_index]
+			_optic_magnification = lerpf(_optic_magnification, wanted, 1.0 - exp(-24.0 * delta)) if delta > 0.0 else wanted
+			if absf(_optic_magnification - wanted) < 0.005: _optic_magnification = wanted
+			reticle_material.set_shader_parameter("magnification", _optic_magnification)
 		if is_instance_valid(prism_view) and is_instance_valid(gameplay_camera):
 			prism_view.sync(gameplay_camera,optic_model.get_node("RearSight").global_position,optic_model.global_basis.z.normalized(),optic_model.global_basis.y.normalized(),ads_blend>.05 and is_visible_in_tree(),_optic_magnification)
 	var poses: Array[Transform3D] = []
@@ -510,7 +649,22 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 			desired_world = desired_world.lerp(release_point-palm_offset, bolt_press)
 			contact_world = contact_world.lerp(release_point,bolt_press)
 			grasp = maxf(grasp,bolt_press)
-	_solve_arm(rig,left_bones,poses,rig.global_transform.affine_inverse()*desired_world)
+	var reach := _support_reach_weight(current_clip, delta)
+	_thumb_hip_weight = reach
+	if reach > 0.0:
+		# The supplied hold first: its hand turn is what _support_wrap starts from.
+		_solve_arm(rig,left_bones,poses,rig.global_transform.affine_inverse()*desired_world)
+		var wrap: Array = _support_wrap(rig, rig.get_bone_global_pose(left_bones[4]).basis)
+		var wrist_target: Vector3 = rig.global_transform.affine_inverse()*desired_world
+		if not wrap.is_empty():
+			wrist_target = wrist_target.lerp(wrap[0], reach)
+		_solve_support_arm(rig, poses, wrist_target, reach)
+		if not wrap.is_empty():
+			var hand := rig.get_bone_global_pose(left_bones[4])
+			hand.basis = Basis(hand.basis.get_rotation_quaternion().slerp((wrap[1] as Basis).get_rotation_quaternion(), reach)).scaled(hand.basis.get_scale())
+			rig.set_bone_global_pose(left_bones[4], hand)
+	else:
+		_solve_arm(rig,left_bones,poses,rig.global_transform.affine_inverse()*desired_world)
 	if grasp > 0:
 		for iteration: int in range(3):
 			var solved := rig.get_bone_global_pose(left_bones[4])
@@ -539,11 +693,119 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 	if raiden_partial:
 		_last_support_wrist_local = to_local(rig.global_transform * rig.get_bone_global_pose(left_bones[4]).origin)
 		_have_support_wrist = true
+	_guard_weight = grip_return if current_clip.contains("reload") else 1.0
+	var hand_turn := support_hand_turn_deg.lerp(support_hand_turn_hip_deg, reach) * _guard_weight
+	if hand_turn != Vector3.ZERO:
+		var on_guard := rig.get_bone_global_pose(left_bones[4])
+		on_guard.basis = on_guard.basis * Basis.from_euler(hand_turn * (PI / 180.0))
+		rig.set_bone_global_pose(left_bones[4], on_guard)
 	for id: int in _closed_fingers:
 		# Retain authored exchange articulation and close onto the support grip
 		# during recovery, instead of carrying an open manipulation hand into it.
 		var finger_weight := maxf(maxf(magazine_grasp,bolt_grasp*.35),grip_return)
 		if finger_weight>0: rig.set_bone_pose(id,rig.get_bone_pose(id).interpolate_with(_closed_fingers[id],finger_weight))
+
+func get_finger_extra() -> Dictionary:
+	if _guard_weight <= 0.0:
+		return {}
+	if _guard_weight >= 1.0 and _thumb_hip_weight <= 0.0:
+		return support_finger_relax
+	var weighted := {}
+	for side: String in support_finger_relax:
+		weighted[side] = {}
+		for finger: String in support_finger_relax[side]:
+			var joints: Array = []
+			var entry: Array = support_finger_relax[side][finger]
+			for i: int in entry.size():
+				var e: Vector3 = entry[i]
+				if side == "Left" and finger == "Thumb" and i < support_thumb_hip.size():
+					e = e.lerp(support_thumb_hip[i], _thumb_hip_weight)
+				joints.append(e * _guard_weight)
+			weighted[side][finger] = joints
+	return weighted
+
+## How much of the hip support-arm placement applies now: all of it at the hip, none aimed, none
+## while reloading (the reload animation owns the left arm), eased so nothing snaps.
+func _support_reach_weight(clip: String, delta: float) -> float:
+	if hip_support_shoulder == Vector3.ZERO:
+		return 0.0
+	var wanted := 0.0 if clip.contains("reload") or _chamber_presentation else 1.0
+	_support_reach = lerpf(_support_reach, wanted, 1.0 - exp(-10.0 * delta)) if delta > 0.0 else wanted
+	var hip := 1.0 - smoothstep(0.0, 0.85, _raise.weight)
+	return clampf(_support_reach * hip, 0.0, 1.0)
+
+## Where the support hand goes at the hip so it holds the handguard: [wrist, hand basis], both in
+## skeleton space. The supplied rig's hand, as the idle animation turns it, hung 4-6 cm under the
+## handguard's left edge with its palm turned to the gun: from the eye, with the gun parallel to
+## the view, only the forearm showed. That same hand is rolled about the bore line by
+## hip_support_roll_deg (negative: down and under, seen from behind), drawn hip_support_pull
+## metres in toward the bore so the palm and fingers meet the handguard, and slid
+## hip_support_slide metres along it (+ toward the muzzle). Its finger joints are the supplied ones.
+func _support_wrap(rig: Skeleton3D, hand_basis: Basis) -> Array:
+	var front := assembly.get_node("IronFrontSight") as Node3D
+	var rear := assembly.get_node("IronRearSight") as Node3D
+	var muzzle := assembly.get_node("Muzzle") as Node3D
+	var grip := assembly.get_node("GripLeft") as Node3D
+	var to_rig := rig.global_transform.affine_inverse()
+	var ahead := (to_rig.basis * (front.global_position - rear.global_position)).normalized()
+	var wrist := to_rig * grip.global_position
+	var bore := to_rig * muzzle.global_position
+	var centre := bore + ahead * (wrist - bore).dot(ahead)
+	var roll := Basis(ahead, deg_to_rad(hip_support_roll_deg))
+	var rolled := centre + roll * (wrist - centre)
+	var inward := centre - rolled
+	inward -= ahead * inward.dot(ahead)
+	if inward.length() > 0.0001:
+		rolled += inward.normalized() * minf(hip_support_pull / to_rig.basis.get_scale().x if false else hip_support_pull * (to_rig.basis * Vector3(1, 0, 0)).length(), inward.length() * 0.9)
+	rolled += ahead * hip_support_slide * (to_rig.basis * Vector3(1, 0, 0)).length()
+	return [rolled, roll * hand_basis]
+
+## The left arm with its shoulder moved toward hip_support_shoulder and its elbow turned toward
+## hip_support_elbow, by `weight`. Segment lengths are the supplied ones; the wrist lands on the
+## same target as before, so the hand still closes on GripLeft.
+func _solve_support_arm(rig: Skeleton3D, poses: Array[Transform3D], target: Vector3, weight: float) -> void:
+	var cam: Camera3D = gameplay_camera if is_instance_valid(gameplay_camera) else get_viewport().get_camera_3d()
+	if cam == null:
+		_solve_arm(rig, left_bones, poses, target)
+		return
+	var to_rig := rig.global_transform.affine_inverse()
+	var shoulder_now := cam.to_local(rig.global_transform * poses[0].origin)
+	var shift := to_rig * cam.to_global(shoulder_now.lerp(hip_support_shoulder, weight)) - poses[0].origin
+	var moved: Array[Transform3D] = []
+	for pose: Transform3D in poses:
+		moved.append(Transform3D(pose.basis, pose.origin + shift))
+	var shoulder := moved[0].origin
+	var elbow := moved[2].origin
+	var wrist := moved[4].origin
+	var upper_length := shoulder.distance_to(elbow)
+	var lower_length := elbow.distance_to(wrist)
+	var distance := clampf(shoulder.distance_to(target), absf(upper_length - lower_length) + 0.001, upper_length + lower_length - 0.001)
+	var direction := (target - shoulder).normalized()
+	var supplied := (elbow - shoulder) - direction * (elbow - shoulder).dot(direction)
+	var pole := to_rig.basis * (cam.global_basis * hip_support_elbow)
+	pole -= direction * pole.dot(direction)
+	if supplied.length_squared() < 0.000001 or pole.length_squared() < 0.000001:
+		_solve_arm(rig, left_bones, poses, target)
+		return
+	var bend := supplied.normalized().slerp(pole.normalized(), weight).normalized()
+	var along := (upper_length * upper_length - lower_length * lower_length + distance * distance) / (2.0 * distance)
+	var height := sqrt(maxf(0.0, upper_length * upper_length - along * along))
+	var new_elbow := shoulder + direction * along + bend * height
+	var new_wrist := shoulder + direction * distance
+	var upper_rotation := Basis(Quaternion((elbow - shoulder).normalized(), (new_elbow - shoulder).normalized()))
+	var lower_rotation := Basis(Quaternion((wrist - elbow).normalized(), (new_wrist - new_elbow).normalized()))
+	for i: int in range(5):
+		var pose := moved[i]
+		if i < 2:
+			pose.origin = shoulder + upper_rotation * (pose.origin - shoulder)
+			pose.basis = upper_rotation * pose.basis
+		elif i < 4:
+			pose.origin = new_elbow + lower_rotation * (pose.origin - elbow)
+			pose.basis = lower_rotation * pose.basis
+		else:
+			pose.origin = new_wrist
+			pose.basis = lower_rotation * pose.basis
+		rig.set_bone_global_pose(left_bones[i], pose)
 
 func _solve_arm(rig: Skeleton3D, bones: Array[int], poses: Array[Transform3D], target: Vector3, preserve_hand_orientation: bool = false) -> void:
 	var shoulder := poses[0].origin

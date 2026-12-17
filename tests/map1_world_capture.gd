@@ -67,8 +67,16 @@ func _run() -> void:
 	# which are off in the map until they have been looked at. --no-facades for when they are on.)
 	if "--facades" in OS.get_cmdline_user_args(): map.facades = true
 	if "--no-facades" in OS.get_cmdline_user_args(): map.facades = false
+	# (--whole-windows: every stand-in window the whole one at any distance, without the lighter
+	# far window, for a same-camera check that the two are one picture.)
+	if "--whole-windows" in OS.get_cmdline_user_args(): load("res://scripts/map1/map1_facades.gd").far_windows = false
 	# (--no-clouds: the clear sky as it was before the cloud layer.)
 	if "--no-clouds" in OS.get_cmdline_user_args(): map.sky_clouds = false
+	# (--evening: dusk, with the street lamps, lit rooms, lanterns and sign boxes on.)
+	if "--evening" in OS.get_cmdline_user_args(): map.evening = true
+	if "--night" in OS.get_cmdline_user_args(): map.night = true   # (night: no sun, no moon, the street's own lights)
+	# (--no-haze: dusk without the lit air, to read what the haze costs and adds.)
+	if "--no-haze" in OS.get_cmdline_user_args(): map.evening_haze = false
 	if "--no-bounce" in OS.get_cmdline_user_args(): map.bounce_light = false
 	if "--fixed-exposure" in OS.get_cmdline_user_args(): map.camera_exposure = false
 	# (--ramen-vent: the 185 rear extract on, for the staged picture its review needs. Off in the
@@ -93,6 +101,21 @@ func _run() -> void:
 	camera.make_current()
 	world.set_viewer(camera, null)
 	for i: int in 12: await process_frame
+	# (--zombies: nine of them on the homes street, coming at the modern_street camera, to see
+	# them in the city. Nothing else is changed.)
+	if "--zombies" in OS.get_cmdline_user_args():
+		var zombie_script: Script = load("res://scripts/zombie/zombie.gd")
+		var prey := Node3D.new()
+		map.add_child(prey)
+		prey.global_position = map.on_ground(99.0, STREET_Z + 0.5, 0.0)
+		for n: int in 9:
+			var one: CharacterBody3D = zombie_script.new()
+			one.set("seed_number", 500 + n * 29)
+			one.set("target", prey)
+			map.add_child(one)
+			one.global_position = map.on_ground(112.0 + float(n) * 2.9, STREET_Z + 0.5 + float((n * 7) % 5 - 2) * 0.8, 0.15)
+			var to: Vector3 = prey.global_position - one.global_position
+			one.rotation.y = atan2(-to.x, -to.z)
 
 	# A street of newer houses, towards the turning circle.
 	await _shot("modern_street", map.on_ground(99.0, STREET_Z + 0.5, 1.7), map.on_ground(155.0, 448.0, 2.5), 73.0)

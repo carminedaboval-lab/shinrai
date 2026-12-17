@@ -1,0 +1,25 @@
+{
+  "item": "Howa Type 20 5.56 mm rifle (20式5.56mm小銃), JGSDF",
+  "fetched": "2026-12-16",
+  "overall_length_mm": [
+    {"value": "779 collapsed / 851 extended", "status": "published", "source": "Japanese Wikipedia 20式5.56mm小銃 infobox (851 mm, minimum 779 mm)"},
+    {"value": "780 / 850", "status": "published", "source": "English Wikipedia Howa Type 20 infobox"},
+    {"value": 859, "status": "measured", "source": "jgsdf_type20_left_side_otsu.jpg at 5.75 px/mm (rail pitch), stock extended; +/-2%"},
+    {"value": 852, "status": "measured", "source": "jgsdf_type20_right_side_katsura_02.jpg at 5.69 px/mm (rail pitch), stock extended; +/-2%"}
+  ],
+  "height_mm": {"value": null, "status": "not published", "source": "measure from the two scaled side views if needed"},
+  "width_mm": {"value": null, "status": "not published", "source": "-"},
+  "barrel_length_mm": [
+    {"value": 330, "status": "published", "source": "Japanese and English Wikipedia infobox"}
+  ],
+  "sight_radius_mm": {"value": null, "status": "not published; flip-up front and rear sights mount on the top rail, so it depends on placement", "source": "Japanese Wikipedia"},
+  "rail": {"type": "continuous MIL-STD-1913 Picatinny on top from receiver to handguard front; M-LOK on handguard sides and bottom", "length_mm": null, "status": "type published; length not published (can be counted from slots: 10 mm pitch)", "source": "Japanese Wikipedia; English Wikipedia"},
+  "mass_g": [
+    {"value": 3500, "status": "published", "source": "Japanese and English Wikipedia"}
+  ],
+  "magazine_capacity": [
+    {"value": 30, "status": "published", "source": "Wikipedia (STANAG-type 5.56 magazine; PMAG-style magazines seen in photos)"}
+  ],
+  "rate_of_fire_rpm": {"value": "650-850", "status": "published", "source": "Japanese Wikipedia"},
+  "controls": {"value": "ambidextrous charging handle, bolt release and selector; selector marked ア (safe) タ (semi) レ (auto); telescoping stock with adjustable cheek piece, does not fold; stainless barrel with grey anti-corrosion finish; bayonet lug for the Type 89 bayonet", "status": "published", "source": "Japanese Wikipedia"}
+}

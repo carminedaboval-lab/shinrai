@@ -50,6 +50,8 @@ const GROUND_PATH := "res://data/map1/generated/map1_ground.png"
 const HEIGHT_DIR := "res://data/map1/generated/"
 const GROUND_SHADER := "res://scripts/map1/map1_ground.gdshader"
 const Player := preload("res://scripts/player.gd")
+const ParkourPlayer := preload("res://scripts/parkour/parkour_player.gd")
+const Zombie := preload("res://scripts/zombie/zombie.gd")
 
 const KIND_COLOURS := {
 	"building": Color(0.62, 0.61, 0.58), "tall": Color(0.66, 0.66, 0.67), "slab": Color(0.70, 0.69, 0.66),
@@ -71,6 +73,14 @@ var reused_tree_report: Dictionary = {}
 var frame: Rect2
 var player: CharacterBody3D
 var with_player := true
+## The player is the weapon-free parkour one (scripts/parkour/parkour_player.gd): vaults, climbs
+## and roofs. -- --parkour on the command line sets it; Play Map Parkour.cmd does.
+var parkour := false
+## How near a house must be for the parkour player to find it really built (World.roof_reach).
+const PARKOUR_REACH := 16.0
+## Zombies put on the street ahead of the player, to try them (scripts/zombie/zombie.gd).
+## -- --zombies=12 on the command line sets it; Play Map Zombies.cmd does. 0 is none.
+var zombies := 0
 var labels: Array[Label3D] = []
 var viewpoints: Array[Dictionary] = []
 var _view_index := -1
@@ -138,6 +148,27 @@ var ramen_fitout := false
 ## which is a colleague's judgement, and the owner has not seen it. Turning it on is one line.
 var shop_row_wayfinding := false
 var shop_row_wayfinding_report: Dictionary = {}
+## The lived-in pass (2026-12-15): three layers laid over the built city, each its own file with
+## its own switch. A layer whose file is missing or does not parse is left out, and the city
+## still builds. `--bare` on the command line turns all three off for a same-camera before;
+## `--no-fittings`, `--no-street-life` and `--no-greening` turn off one.
+var facade_fittings := true      # air-con units, pipes, balconies and roof plant on the stand-in buildings
+var street_life := true          # parked cars, bicycles, vending machines, bins, signs, pole hardware
+var greening := true             # hedges with leaves, garden plants, far trees, wooded hills
+var loot := true                 # the loot slice near the spawn: bag, crowbar, gloves, furnishing, boards (scripts/loot/)
+const LAYERS := {
+	"loot": "res://scripts/loot/loot_api.gd",
+	"facade_fittings": "res://scripts/map1/map1_facade_fittings.gd",
+	"street_life": "res://scripts/map1/map1_street_life.gd",
+	"greening": "res://scripts/map1/map1_greening.gd",
+}
+var layer_reports: Dictionary = {}
+## Where a layer has stood something, as [Vector3 position, radius], so the next keeps clear.
+var taken: Array = []
+## The plan's own marks (drop posts, patrol points, nest cubes, name labels). They are for
+## judging the layout, not part of the place: `-- --markers` or the L key shows them.
+var debug_markers := false
+var marker_boxes: Array[MeshInstance3D] = []
 ## How far apart probes sit along a street, and how big each box is.
 ##
 ## **Godot's reflection atlas holds 32 probes.** At 40 m spacing this made 45 and the renderer
@@ -179,6 +210,22 @@ func _ready() -> void:
 		return
 	var f: Array = plan.frame
 	frame = Rect2(f[0], f[1], f[2] - f[0], f[3] - f[1])
+	if "--evening" in OS.get_cmdline_user_args(): evening = true
+	if "--night" in OS.get_cmdline_user_args(): night = true
+	if night: evening = true   # (night has every dusk light on; only the sky and the camera differ)
+	if "--markers" in OS.get_cmdline_user_args(): debug_markers = true
+	var bare := "--bare" in OS.get_cmdline_user_args()
+	if bare or "--no-fittings" in OS.get_cmdline_user_args(): facade_fittings = false
+	if bare or "--no-street-life" in OS.get_cmdline_user_args(): street_life = false
+	if bare or "--no-greening" in OS.get_cmdline_user_args(): greening = false
+	if bare or "--no-loot" in OS.get_cmdline_user_args(): loot = false
+	# (The fittings stand where the windows are, so the windows have to be written down.)
+	var recorded := Facades.record
+	if facade_fittings: Facades.record = true
+	# What gives its own light is on at dusk and off by day, wherever it is drawn.
+	Street.lamps_lit = evening
+	Facades.after_dark = AFTER_DARK if evening else 0.0
+	(load("res://scripts/map1/map1_garden_wall.tres") as ShaderMaterial).set_shader_parameter("after_dark", AFTER_DARK if evening else 0.0)
 	_build_sky()
 	_build_ground()
 	_build_boxes()
@@ -201,6 +248,7 @@ func _ready() -> void:
 		Fuel.install(self)
 		UpperShopfront.install(self)
 		if facades: facade_report = Facades.install(self).get("report")
+		if evening: _build_shop_lights()
 		KobanLane.install(self)
 	_build_street_edges()      # after the world: a lowered kerb goes where a house's gate really is
 	CarPark.install(self)      # the ground of a coin car park in a gap of a shop row
@@ -215,9 +263,39 @@ func _ready() -> void:
 	# `street shrine` spaces and nothing has ever built one. Only the plot near the finished homes
 	# lane is built, because the other twenty are 277 m to 1,028 m from any real street.
 	if street_shrines: street_shrine_report = StreetShrine.install(self)
+	if with_world:
+		_install_layer("facade_fittings")
+		_install_layer("street_life")
+		_install_layer("greening")
+		_install_layer("loot")
+	Facades.record = recorded
+	_show_markers(debug_markers)
 	if with_player: _spawn_player()
 	report = {"boxes": (data.boxes as Array).size(), "trees": (data.trees as Array).size(), "build_ms": Time.get_ticks_msec() - started}
 	print("MAP1_BLOCKOUT ", JSON.stringify(report))
+
+
+## One layer of the lived-in pass, if its switch is on: `static func install(map) -> Node3D` in
+## its file, and the `report` dictionary of the node that comes back.
+func _install_layer(which: String) -> void:
+	if not bool(get(which)) or not ResourceLoader.exists(LAYERS[which]): return
+	var script := load(LAYERS[which]) as GDScript
+	if script == null or not script.can_instantiate():
+		push_error("Map 1: the %s layer does not parse and was left out" % which)
+		return
+	var began := Time.get_ticks_msec()
+	var layer: Node3D = script.call("install", self)
+	if layer == null: return
+	var told: Dictionary = layer.get("report") if layer.get("report") is Dictionary else {}
+	told["install_ms"] = Time.get_ticks_msec() - began
+	layer_reports[which] = told
+	print("MAP1_LAYER %s %s" % [which, JSON.stringify(told)])
+
+
+func _show_markers(shown: bool) -> void:
+	debug_markers = shown
+	for label: Label3D in labels: label.visible = shown
+	for box: MeshInstance3D in marker_boxes: box.visible = shown
 
 
 func _read_json(path: String) -> Dictionary:
@@ -242,6 +320,27 @@ var photo_light := true
 var bounce_light := true
 ## The camera's own exposure: it settles to what it is looking at, as a real one does.
 var camera_exposure := true
+## Dusk instead of mid-morning: the sun on the horizon, a dim blue sky, and everything that gives
+## its own light switched on — the lamps on the utility poles, the rooms with somebody home, paper
+## lanterns, sign boxes, porch lamps. The same city; nothing is built differently but the lights.
+## (`-- --evening` on the command line sets it too.)
+var evening := false
+## Full night instead of dusk (`-- --night`; it turns `evening` on as well, so every lamp, lit
+## room, shop and sign is on exactly as at dusk). No sun and no moon: a dark blue sky with the
+## few stars a city lets through, low cloud lit from underneath by the town's own light, and the
+## street lamps, windows and shops as the light to see by. The sky is map1_sky.gdshader's NIGHT block.
+var night := false
+## After dark, the plan's roads that have no real street sides (most of them) show their lamps
+## from afar: map1_night.gd. Off with `-- --no-far-lamps`.
+var night_far_lamps := true
+## A lamp over most shop doors at dusk and night (_build_shop_lights). Off with `-- --no-door-lamps`.
+var shop_door_lamps := true
+## The koban lane's own pole line (poles, wires, service drops and so its street lamps).
+var koban_lane_poles := true
+## Lit haze in the dusk air (volumetric fog): the cone under a lamp. Evening only.
+var evening_haze := true
+## How strongly a lit face glows at dusk (the house material's and the stand-in windows').
+const AFTER_DARK := 1.0
 ## The ground drawn with a real surface (grass, worn hard standing) instead of flat colour.
 var ground_surface := true
 ## Distance cost (look pass step 3, 2026-11-28). Measured with the capture's --levers: a street
@@ -265,10 +364,9 @@ var tree_cells := true
 const TREE_CELL := 200.0
 ## Windows, a street door and a roof edge on the buildings nobody can go into
 ## (map1_facades.gd says what and why). Off, they are the plain boxes they were.
-## **Off until somebody has looked at it.** It was built on 2026-11-29 and its placing is
-## checked (tests/probe_map1_facades.gd, 8 of 8), but no picture of it has been taken: the
-## window shader has never been compiled by a graphics card. Take `--facades` captures first.
-var facades := false
+## Looked at on 2026-11-29 (reports/look_pass/facade1 and facade2_far): the shaders compile, the
+## glass mirrors the sky, and it was switched on. `--no-facades` on the capture for a before.
+var facades := true
 var facade_report: Dictionary = {}
 ## Cloud in the scattering sky (map1_sky.gdshader says what and why). Off, the sky is the
 ## engine's own clear one, exactly as it was.
@@ -332,6 +430,21 @@ func _build_photo_sky() -> void:
 	sun.directional_shadow_max_distance = 180.0
 	sun.directional_shadow_fade_start = 0.86
 	sun.shadow_blur = 1.4
+	if evening:
+		# The sun sits on the western horizon and lights only the sky: the scattering sky takes
+		# its dim blue and its warm horizon from that height, and the street is lit by the sky
+		# and by its own lamps, not by a beam along the ground.
+		sun.rotation_degrees = Vector3(-3.0, 105.0, 0)
+		sun.sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY
+		sun.shadow_enabled = false
+		# (It lights nothing but the sky, so this figure is only how bright the dusk sky is.)
+		sun.light_energy = 3.0
+		sun.light_color = Color(1.0, 0.78, 0.60)
+	if night:
+		# Night: the sun is well below the horizon and there is no moon tonight. The light kept as
+		# a node (other code looks for it) but drawn nowhere, so the sky shader's night branch
+		# draws the whole sky and the street has only its own lamps, windows and shops.
+		sun.visible = false
 	add_child(sun)
 	RenderingServer.directional_shadow_atlas_set_size(8192, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
@@ -347,7 +460,9 @@ func _build_photo_sky() -> void:
 	sky_material.ground_color = Color(0.33, 0.32, 0.30)
 	sky_material.energy_multiplier = 1.15
 	sky.sky_material = sky_material
-	if sky_clouds and ResourceLoader.exists(SKY_SHADER):
+	# (At night the scattering sky without a sun is black, so the night sky is always this shader,
+	# with or without its cloud.)
+	if (sky_clouds or night) and ResourceLoader.exists(SKY_SHADER):
 		# The same sky with cloud in it: every figure above is handed over unchanged.
 		var cloudy := ShaderMaterial.new()
 		cloudy.shader = load(SKY_SHADER)
@@ -360,6 +475,16 @@ func _build_photo_sky() -> void:
 		cloudy.set_shader_parameter("sun_disk_scale", sky_material.sun_disk_scale)
 		cloudy.set_shader_parameter("ground_color", sky_material.ground_color)
 		cloudy.set_shader_parameter("exposure", sky_material.energy_multiplier)
+		if evening:
+			# Cloud at dusk is darker than the sky behind it, with a warm edge on the sunset side.
+			cloudy.set_shader_parameter("cloud_shaded", Vector3(0.15, 0.17, 0.23))
+			cloudy.set_shader_parameter("cloud_sunlit", Vector3(0.95, 0.64, 0.48))
+		if evening and not night:
+			# Dusk: still bright and warm low over where the sun went, deep blue overhead.
+			cloudy.set_shader_parameter("dusk_grade", 1.0)
+		if night:
+			cloudy.set_shader_parameter("night_on", true)
+			cloudy.set_shader_parameter("clouds", sky_clouds)
 		sky.sky_material = cloudy
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	environment.sky = sky
@@ -398,6 +523,37 @@ func _build_photo_sky() -> void:
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.04
 	environment.adjustment_saturation = 0.94
+	if evening:
+		# Lamps and lit windows bloom a little; the air is dark and blue, with no sun in it.
+		environment.glow_intensity = 0.55
+		environment.glow_bloom = 0.08
+		environment.glow_hdr_threshold = 1.0
+		environment.fog_light_color = Color(0.10, 0.13, 0.20)
+		environment.fog_sun_scatter = 0.0
+		# Evening air holds a little moisture, and a lamp is seen by the air it lights as much
+		# as by the road under it: a soft cone under each fitting, a glow round a lit window.
+		if evening_haze:
+			environment.volumetric_fog_enabled = true
+			environment.volumetric_fog_density = 0.011
+			environment.volumetric_fog_albedo = Color(0.86, 0.90, 0.96)
+			environment.volumetric_fog_anisotropy = 0.55
+			environment.volumetric_fog_length = 110.0
+			environment.volumetric_fog_detail_spread = 2.0
+			environment.volumetric_fog_ambient_inject = 0.25
+			environment.volumetric_fog_gi_inject = 0.6
+			environment.volumetric_fog_temporal_reprojection_enabled = true
+	if night:
+		# Night air: the far end of a street sinks into the dark, not into a lit grey haze. The
+		# haze is only seen where a lamp or a window lights it (it takes no light from the sky,
+		# which is all but black, and little from the bounce light).
+		environment.fog_light_color = Color(0.020, 0.022, 0.030)
+		environment.fog_aerial_perspective = 0.6
+		environment.glow_intensity = 0.62
+		environment.glow_hdr_threshold = 0.95
+		if evening_haze:
+			environment.volumetric_fog_density = 0.013
+			environment.volumetric_fog_ambient_inject = 0.0
+			environment.volumetric_fog_gi_inject = 0.25
 	var world_environment := WorldEnvironment.new()
 	world_environment.name = "Sky"
 	world_environment.environment = environment
@@ -408,8 +564,76 @@ func _build_photo_sky() -> void:
 		attributes.auto_exposure_speed = 0.8
 		attributes.auto_exposure_min_sensitivity = 60.0
 		attributes.auto_exposure_max_sensitivity = 1200.0
+		if evening:
+			# A camera at dusk opens up, but not all the way: the street stays darker than day
+			# and the lamps stay the brightest thing in it.
+			attributes.auto_exposure_scale = 0.23
+			attributes.auto_exposure_max_sensitivity = 3200.0
+		if night:
+			# At night the camera opens further than at dusk, but has a ceiling: a lit street reads,
+			# a dark yard stays dark, and a figure shows against the lit road or the glowing sky.
+			attributes.auto_exposure_scale = 0.20
+			attributes.auto_exposure_max_sensitivity = 6400.0
 		world_environment.camera_attributes = attributes
 	add_child(world_environment)
+
+
+## The lights inside the shops that are open at dusk: one fitting over each trading floor, which
+## is what shows through a glass front and falls across the pavement outside. A shop's light is
+## warm; a convenience store's is cold, bright tube light. They belong to the map, not to the
+## house, so a shop is lit the same whether it is drawn as the far-off house or the one that can
+## be entered. Near ones cast shadows; all of them fade out far off.
+func _build_shop_lights() -> void:
+	if "--no-door-lamps" in OS.get_cmdline_user_args(): shop_door_lamps = false
+	var holder := Node3D.new()
+	holder.name = "ShopLights"
+	add_child(holder)
+	for index: int in world.businesses:
+		var plan: Dictionary = world.site(index)
+		if not bool(plan.get("ok", false)) or not plan.has("frame") or not plan.has("spec"): continue
+		var size: Vector2 = plan.spec.size
+		var store := str(world.businesses[index].get("what", "")) == "convenience store"
+		var light := OmniLight3D.new()
+		light.name = "Shop_%d" % index
+		# The trading floor is at the front of the house (its own z from 0), under its ceiling.
+		light.position = (plan.frame as Transform3D) * Vector3(size.x * 0.5, 2.25, minf(size.y * 0.4, 2.6))
+		light.light_color = Color(0.93, 0.97, 1.0) if store else Color(1.0, 0.84, 0.62)
+		light.light_energy = 5.0 if store else 2.6
+		light.omni_range = 9.0 if store else 6.5
+		light.omni_attenuation = 1.2
+		light.shadow_enabled = true
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 130.0
+		light.distance_fade_length = 40.0
+		light.distance_fade_shadow = 32.0
+		holder.add_child(light)
+		# And most shops have a lamp of their own over the door, under the eave, for the step
+		# and the menu board: a small warm pool on the pavement in front, which is what makes a
+		# shopping street read as open after dark. Not every shop, not all the same colour or
+		# place: decided per shop from its index. No shadow (its reach is the doorstep).
+		var dice := RandomNumberGenerator.new()
+		dice.seed = hash("shop_door_lamp_%d" % index)
+		if not shop_door_lamps or dice.randf() < 0.22: continue
+		var door := SpotLight3D.new()
+		door.name = "ShopDoor_%d" % index
+		var local := Vector3(size.x * dice.randf_range(0.3, 0.7), dice.randf_range(2.25, 2.45), -dice.randf_range(0.25, 0.45))
+		door.transform = (plan.frame as Transform3D) * Transform3D(Basis.from_euler(Vector3(-PI * 0.5, 0.0, 0.0)), local)
+		door.light_color = Color(0.92, 0.96, 1.0) if store else Color(1.0, 0.80, 0.56).lerp(Color(1.0, 0.90, 0.74), dice.randf())
+		door.light_energy = dice.randf_range(1.6, 2.6)
+		door.spot_range = 4.8
+		door.spot_angle = 58.0
+		door.spot_angle_attenuation = 0.8
+		door.shadow_enabled = false
+		door.distance_fade_enabled = true
+		door.distance_fade_begin = 70.0
+		door.distance_fade_length = 20.0
+		holder.add_child(door)
+	# The lamps of the roads with no real street sides, seen from afar (dusk and night alike), and
+	# the player's camera given the map's exposure (map1_night.gd says why).
+	if "--no-far-lamps" in OS.get_cmdline_user_args(): night_far_lamps = false
+	if ResourceLoader.exists("res://scripts/map1/map1_night.gd"):
+		var far_lamps := load("res://scripts/map1/map1_night.gd") as GDScript
+		if far_lamps != null and far_lamps.can_instantiate(): far_lamps.call("install", self)
 
 
 func _build_sky() -> void:
@@ -1154,7 +1378,9 @@ func _build_one(street: Node3D) -> void:
 		entrances.append({"at": Vector3(float(entry.x), 0.0, float(entry.z)), "wide": float(entry.get("wide", 1.8)), "what": str(entry.get("what", "door"))})
 	if edge.name == KobanLane.EDGE.name:
 		# A drain and a walking edge serve the terrace. The existing police beacon is the landmark here.
-		if first: street.build(entrances, ["grate","asphalt"])
+		# (It had no pole line: 185 m of houses with no supply and, at dusk, no street lamp. A lane
+		# of houses has poles down one side like any other; koban_lane_poles false is as it was.)
+		if first: street.build(entrances, ["grate","asphalt","pole"] if koban_lane_poles else ["grate","asphalt"])
 		else: street.build(entrances, [])
 	elif edge.name == "turning circle":
 		street.build(entrances, [])
@@ -1974,6 +2200,7 @@ func _marker_box(at: Vector3, size: Vector3, colour: Color) -> void:
 	instance.position = at
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
+	marker_boxes.append(instance)
 
 
 func _label(at: Vector3, text: String, colour: Color, pixel := 0.00042) -> void:
@@ -1992,21 +2219,44 @@ func _label(at: Vector3, text: String, colour: Color, pixel := 0.00042) -> void:
 
 
 func _spawn_player() -> void:
-	player = Player.new()
+	if "--parkour" in OS.get_cmdline_user_args(): parkour = true
+	if parkour:
+		player = ParkourPlayer.new()
+		if world != null: world.roof_reach = PARKOUR_REACH
+	else:
+		player = Player.new()
+		player.set("extraction_mode", false)
+		# The armed player climbs too: the houses near him are really built at any height, so
+		# that a wall, a balcony or a roof in reach is there to be caught.
+		if "parkour_enabled" in player:
+			player.set("parkour_enabled", true)
+			if world != null: world.roof_reach = PARKOUR_REACH
+		# His own gun is what the zombies and the robots hear.
+		if player.has_signal("shot_fired"):
+			player.connect("shot_fired", func() -> void: get_tree().call_group("gunfire_listeners", "on_gunfire", player.global_position + Vector3.UP * 1.5))
+		# Killed, he is put back on his feet near where he fell (_tick_restart).
+		player.set("restart_handled", true)
+		player.connect("died", func() -> void:
+			_down_for = 0.0
+			_say("You went down."))
 	player.name = "BlockoutPlayer"
-	player.extraction_mode = false
 	player.position = on_ground(0.0, -424.0, 0.4)
 	var turn := PI  # look south, down the north avenue to the park
-	# "-- --spawn=x,z,turn" starts somewhere else (turn in degrees: 0 looks north, -90 east).
+	# "-- --spawn=x,z,turn[,height]" starts somewhere else (turn in degrees: 0 looks north, -90 east;
+	# height puts him on a roof instead of the ground).
 	for arg: String in OS.get_cmdline_user_args():
 		if not arg.begins_with("--spawn="): continue
 		var parts := arg.trim_prefix("--spawn=").split(",")
 		if parts.size() >= 2: player.position = on_ground(float(parts[0]), float(parts[1]), 0.4)
 		if parts.size() >= 3: turn = deg_to_rad(float(parts[2]))
+		# A fourth number is the height to stand at (a rooftop), instead of the ground.
+		if parts.size() >= 4: player.position.y = float(parts[3])
 	add_child(player)
 	player.rotation.y = turn
+	if not parkour: _arm_player()
 	var camera: Camera3D = player.get("camera")
 	if camera != null: camera.far = 20000.0
+	if not parkour: _add_chest_light()
 	if world != null:
 		world.set_viewer(camera if camera != null else player, player)
 		for station: Node3D in world.stations:
@@ -2014,15 +2264,277 @@ func _spawn_player() -> void:
 				robot.struck.connect(func(_robot: Node3D, victim: Node3D, damage: float) -> void:
 					if victim == player: _say("A robot strikes you: %d damage" % int(damage)))
 				robot.downed.connect(func(_robot: Node3D) -> void: _say("The robot is down. Hold E on it to strip it."))
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--zombies="): zombies = int(arg.trim_prefix("--zombies="))
+	if zombies > 0: _spawn_zombies(zombies)
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
+	_dark = ColorRect.new()
+	_dark.color = Color(0, 0, 0, 0)
+	_dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_dark)
 	_hud = Label.new()
-	_hud.position = Vector2(18, 14)
+	# Below the player's own health / ammo / kills row (y 18, 20 px text).
+	_hud.position = Vector2(18, 14 if parkour else 52)
 	_hud.add_theme_font_size_override("font_size", 17)
 	_hud.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_hud.add_theme_constant_override("outline_size", 6)
 	layer.add_child(_hud)
+
+
+const DOWN_SECONDS := 3.6         # from the fall to standing again
+const SPARE_MAGAZINES := 4
+var _down_for := -1.0
+var _steps: Array[Vector3] = []     # where he has stood, newest last, a few metres apart
+var _dark: ColorRect
+
+## Hunger (2026-12-16). The park raid's food reserve (extraction_metabolism.gd) now runs in Map 1:
+## the loot slice's inventory node already holds one and its Use button already eats from it, with
+## each item's own value (canned mackerel 35, a mikan 10). HUNGER on the HUD is its food number.
+## Water and energy run at the raid's own rates and show on the inventory screen, as in the raid.
+## (default) 3x the raid's food rate: about 90 min from 100 to 0 walking, about 2 h 20 standing,
+## about 50 min sprinting the whole time (the reserve's own walk/sprint/heart-rate rule decides).
+const HUNGER_PACE := 3.0
+const HUNGER_WARN := 20.0
+## (default) Health lost per second at hunger 0: a full 100 HP lasts about 6 1/2 minutes.
+const STARVE_HP_PER_S := 0.25
+## (default) Hunger after standing up again, at least: time to find food before starving again.
+const HUNGER_AFTER_RESTART := 30.0
+var _hunger_said := 0                 # 0 fed, 1 told he is hungry, 2 told he is starving
+
+
+func _tick_hunger(delta: float) -> void:
+	if parkour or not player.has_method("set_hunger"): return
+	var bag := get_tree().get_first_node_in_group("loot_inventory")
+	var reserves: Variant = bag.get("metabolism") if bag != null else null
+	if reserves == null: return
+	if player.alive and not player.fly_mode:
+		var moving := Vector2(player.velocity.x, player.velocity.z).length() > 0.2
+		var before: float = reserves.food
+		reserves.tick(delta, {"health_ratio": player.health_ratio(), "moving": moving, "sprinting": bool(player.sprinting),
+			"swimming": bool(player.is_swimming), "mantling": bool(player.mantle_active)})
+		# Only the food reserve is quickened; water and energy keep the raid's rates.
+		if reserves.food < before: reserves.food = maxf(0.0, before - (before - float(reserves.food)) * HUNGER_PACE)
+		if reserves.food <= 0.0: player.starve(STARVE_HP_PER_S * delta)
+	player.set_hunger(reserves.food)
+	var level := 2 if reserves.food <= 0.0 else 1 if reserves.food < HUNGER_WARN else 0
+	if level > _hunger_said and player.alive:
+		_say("Starving: you are losing health. Eat something from the bag (I)." if level == 2 else "You are getting hungry. Eat something from the bag (I).")
+	_hunger_said = level
+
+
+## What he carries: the UZI, or "-- --gun=hayate" or "--gun=hayate,scope_01" for another gun with
+## a sight on it. A full magazine and four more.
+func _arm_player() -> void:
+	var gun := "uzi"
+	var sight := ""
+	for arg: String in OS.get_cmdline_user_args():
+		if arg == "--infinite-ammo": infinite_ammo = true
+		# "-- --guns=akane,raiden_r56:reflex_01": the guns he carries, Y (pad Y) changes between them.
+		if arg.begins_with("--guns="):
+			for entry: String in arg.trim_prefix("--guns=").split(","):
+				var bits := entry.split(":")
+				if not Player.WeaponCatalog.available(bits[0]): continue
+				var optic := bits[1] if bits.size() > 1 and Player.WeaponCatalog.compatible(bits[0], bits[1]) else ""
+				var size := int(Player.WeaponCatalog.weapon(bits[0]).magazine)
+				carried.append({"id": bits[0], "optic": optic, "ammo": size, "reserve": _spare_rounds(size), "chambered": true})
+		if not arg.begins_with("--gun="): continue
+		var parts := arg.trim_prefix("--gun=").split(",")
+		if Player.WeaponCatalog.available(parts[0]): gun = parts[0]
+		if parts.size() > 1 and Player.WeaponCatalog.compatible(gun, parts[1]): sight = parts[1]
+	if not carried.is_empty():
+		_carried_index = 0
+		var first: Dictionary = carried[0]
+		player.apply_weapon_loadout(str(first.id), first.duplicate())
+		return
+	var holds := int(Player.WeaponCatalog.weapon(gun).magazine)
+	player.apply_weapon_loadout(gun, {"optic": sight, "ammo": holds, "reserve": _spare_rounds(holds), "chambered": true})
+
+
+## The guns he carries when more than one is asked for, each keeping its own rounds.
+var carried: Array[Dictionary] = []
+var _carried_index := -1
+## "-- --infinite-ammo": the spare rounds never run out (he still reloads).
+var infinite_ammo := false
+
+
+## Puts the gun in his hands away and takes out the next one he carries.
+func _next_gun() -> void:
+	if not is_instance_valid(player) or not player.alive: return
+	if player.reloading or player.mantle_active or bool(player.get("weapon_transition_pending")): return
+	# Y cycles the guns, then a found crowbar (owner, 2026-12-16, for the pad): with the bar in
+	# hand, Y puts it away and the first gun comes back.
+	var bag := get_tree().get_first_node_in_group("loot_inventory")
+	var hold: Node = bag.get("hold") if bag != null else null
+	if hold != null and bool(hold.get("drawn")):
+		hold.call("holster")
+		_carried_index = carried.size() - 1   # so the step below lands on the first gun
+	elif hold != null and _carried_index == carried.size() - 1 and bag.has_method("bar_indices") and not (bag.call("bar_indices") as Array).is_empty():
+		var now_gun: Dictionary = carried[_carried_index]
+		now_gun.ammo = int(player.ammo)
+		now_gun.reserve = int(player.reserve)
+		now_gun.chambered = bool(player.get("chambered"))
+		if bool(hold.call("draw")): return
+	if carried.size() < 2: return
+	var now: Dictionary = carried[_carried_index]
+	now.ammo = int(player.ammo)
+	now.reserve = int(player.reserve)
+	now.chambered = bool(player.get("chambered"))
+	_carried_index = (_carried_index + 1) % carried.size()
+	var next: Dictionary = carried[_carried_index]
+	if player.apply_weapon_loadout(str(next.id), next.duplicate()):
+		_say(str(Player.WeaponCatalog.weapon(str(next.id)).get("title", next.id)))
+
+
+## For trying sights: the gun in his hands takes the next sight it is offered, then irons, and
+## the sight's name shows for a moment. The gun keeps its rounds.
+func _next_sight() -> void:
+	if not is_instance_valid(player) or not player.alive or str(player.weapon_id).is_empty(): return
+	if player.reloading or player.mantle_active or bool(player.get("weapon_transition_pending")): return
+	var gun := str(player.weapon_id)
+	var choices: Array[String] = [""]
+	choices.append_array(Player.WeaponCatalog.offered_optics(gun))
+	if choices.size() < 2: return
+	var now := str(player.uzi_viewmodel.get("optic_id")) if is_instance_valid(player.uzi_viewmodel) and "optic_id" in player.uzi_viewmodel else ""
+	var next: String = choices[(choices.find(now) + 1) % choices.size()]
+	var record := {"optic": next, "ammo": int(player.ammo), "reserve": int(player.reserve), "chambered": bool(player.get("chambered"))}
+	if not player.apply_weapon_loadout(gun, record): return
+	if _carried_index >= 0 and _carried_index < carried.size(): carried[_carried_index].optic = next
+	var title := "IRON SIGHTS" if next.is_empty() else str(Player.WeaponCatalog.optic(next).title)
+	if player.has_method("show_sight_note"): player.show_sight_note(title)
+	else: _say(title)
+
+
+## Zombies that keep coming: "-- --zombies=30 --zombie-respawn". The count is kept topped up; a new
+## one walks in from 25 to 45 m off, where he is not looking, and never inside a building. Bodies
+## that have lain a while out of his sight are cleared away, so the street does not fill up.
+var zombie_respawn := false
+var _zombie_holder: Node3D
+var _zombie_serial := 0
+var _respawn_clock := 0.0
+var _dead_since: Dictionary = {}
+
+func _tick_zombies(delta: float) -> void:
+	if not zombie_respawn or _zombie_holder == null or not is_instance_valid(player): return
+	_respawn_clock -= delta
+	if _respawn_clock > 0.0: return
+	_respawn_clock = 0.8
+	var camera: Camera3D = player.get("camera")
+	var alive := 0
+	for one: Node in _zombie_holder.get_children():
+		# (Blood and loose limbs are put beside the zombies; only the zombies count.)
+		if not one is Node3D or not one.has_method("is_alive"): continue
+		if one.is_alive():
+			alive += 1
+			continue
+		var since: float = float(_dead_since.get(one, Time.get_ticks_msec() / 1000.0))
+		_dead_since[one] = since
+		var seen := camera != null and not camera.is_position_behind((one as Node3D).global_position) and camera.global_position.distance_to((one as Node3D).global_position) < 60.0
+		if Time.get_ticks_msec() / 1000.0 - since > 20.0 and not seen:
+			_dead_since.erase(one)
+			one.queue_free()
+	# One or two a beat while short, so they arrive as a stream, not all at once.
+	for k: int in mini(2, zombies - alive):
+		_spawn_one_away()
+
+
+func _spawn_one_away() -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 90210 + _zombie_serial * 7919
+	var look := -player.global_transform.basis.z
+	for attempt: int in 24:
+		var turn := dice.randf_range(0.0, TAU)
+		var way := Vector3(sin(turn), 0.0, cos(turn))
+		if way.dot(look) > 0.25: continue        # not where he is looking
+		var at: Vector3 = player.global_position + way * dice.randf_range(25.0, 45.0)
+		if world != null and world.solid_at(at.x, at.z): continue
+		var ground := on_ground(at.x, at.z, 0.15)
+		if absf(ground.y - player.global_position.y) > 6.0: continue
+		_add_zombie(ground, dice.randf() * TAU)
+		return
+
+
+func _add_zombie(at: Vector3, turn: float) -> void:
+	var one: CharacterBody3D = Zombie.new()
+	one.name = "Zombie_%d" % _zombie_serial
+	one.seed_number = 1000 + _zombie_serial * 37
+	_zombie_serial += 1
+	one.target = player
+	# Placed before it enters the world, not after: a body added at the origin and then moved
+	# far in one tick hands its speed to anyone standing on it, as a moving floor would.
+	one.position = at
+	one.rotation.y = turn
+	_zombie_holder.add_child(one)
+	one.struck.connect(func(_victim: Node3D, damage: float, how: String) -> void:
+		_say("A zombie %s you: %d damage" % ["bites" if how == "bite" else "grabs", int(damage)]))
+
+
+func _spare_rounds(holds: int) -> int:
+	return maxi(holds * SPARE_MAGAZINES, 20)
+
+
+## Keeps the trail he has walked, and after a fall stands him up again on it: the last place on
+## it with no zombie near, so he is neither sent across the map nor put back into their hands.
+func _tick_restart(delta: float) -> void:
+	if parkour or not "restart_handled" in player: return
+	if player.alive:
+		if _dark.color.a > 0.0: _dark.color.a = maxf(0.0, _dark.color.a - delta * 1.8)
+		if player.is_on_floor() and not player.fly_mode and not player.is_swimming and not player.mantle_active:
+			if _steps.is_empty() or _steps.back().distance_to(player.global_position) > 3.0:
+				_steps.append(player.global_position)
+				if _steps.size() > 60: _steps.pop_front()
+		return
+	if _down_for < 0.0: return
+	_down_for += delta
+	_dark.color.a = smoothstep(DOWN_SECONDS - 1.4, DOWN_SECONDS - 0.3, _down_for)
+	if _down_for < DOWN_SECONDS: return
+	_down_for = -1.0
+	var fell: Vector3 = player.global_position
+	var at := _restart_place(fell)
+	player.restart_at(at + Vector3.UP * 0.05, _spare_rounds(int(player.mag_size)))
+	var bag := get_tree().get_first_node_in_group("loot_inventory")
+	if bag != null and bag.get("metabolism") != null:
+		bag.metabolism.food = maxf(float(bag.metabolism.food), HUNGER_AFTER_RESTART)
+	if world != null: world.cut()
+	var back := fell - at
+	if Vector2(back.x, back.z).length() > 1.0: player.rotation.y = atan2(-back.x, -back.z)
+	_say("Back on your feet, %.0f m from where you fell." % Vector2(back.x, back.z).length())
+
+
+func _restart_place(fell: Vector3) -> Vector3:
+	var best := _steps[0] if not _steps.is_empty() else fell
+	var best_gap := -1.0
+	for n: int in range(_steps.size() - 1, -1, -1):
+		var at := _steps[n]
+		if not player._body_capsule_clear(at + Vector3.UP * 0.05): continue
+		var gap := 60.0
+		for one: Node in get_tree().get_nodes_in_group("zombies"):
+			if one is Node3D and one.is_alive(): gap = minf(gap, (one as Node3D).global_position.distance_to(at))
+		if gap >= 16.0 and at.distance_to(fell) < 80.0: return at
+		if gap > best_gap:
+			best_gap = gap
+			best = at
+	return best
+
+
+## Zombies down the street the player is looking along, from 14 m out, a few metres apart and
+## not in a row, each with its own seed. They hunt the player. A hit on the player is said on
+## the screen (this body has no health yet).
+func _spawn_zombies(count: int) -> void:
+	var ahead := -player.global_transform.basis.z
+	var across := player.global_transform.basis.x
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 4711
+	var holder := Node3D.new()
+	holder.name = "Zombies"
+	add_child(holder)
+	_zombie_holder = holder
+	if "--zombie-respawn" in OS.get_cmdline_user_args(): zombie_respawn = true
+	for n: int in count:
+		var at: Vector3 = player.global_position + ahead * (14.0 + float(n) * dice.randf_range(2.2, 4.0)) + across * dice.randf_range(-2.0, 2.0)
+		_add_zombie(on_ground(at.x, at.z, 0.15), dice.randf() * TAU)
 
 
 func district_at(point: Vector3) -> String:
@@ -2035,13 +2547,22 @@ func district_at(point: Vector3) -> String:
 
 func _process(delta: float) -> void:
 	if _hud == null or not is_instance_valid(player): return
+	_tick_restart(delta)
+	_tick_hunger(delta)
+	_tick_chest_light()
+	_tick_zombies(delta)
+	if infinite_ammo and is_instance_valid(player) and int(player.reserve) < int(player.mag_size) * 4: player.reserve = int(player.mag_size) * 4
 	var at := player.global_position
 	var nearest := ""
 	var best := INF
 	for station: Dictionary in data.get("stations", plan.stations):
 		var gap := Vector2(at.x - float(station.x), at.z - float(station.z)).length()
 		if gap < best: best = gap; nearest = str(station.id)
-	var text := "MAP 1 BLOCKOUT  ·  layout test, not art\n%s   x %.0f  z %.0f\nNearest station %s: %.0f m (about %.1f min on foot)\nF3 fly · Shift fast · [ ] jump to places · L labels · Esc mouse" % [district_at(at), at.x, at.z, nearest, best, best * 1.3 / 3.85 / 60.0]
+	var text := "%s   x %.0f  z %.0f\nNearest station %s: %.0f m (about %.1f min on foot)\nF3 fly · Shift fast · [ ] jump to places · L map marks · Esc mouse" % [district_at(at), at.x, at.z, nearest, best, best * 1.3 / 3.85 / 60.0]
+	if parkour:
+		text += "\nPARKOUR  ·  Space: jump, vault, climb (hold W in the air to catch a ledge)  ·  Shift: sprint  ·  Ctrl: slide at a sprint, roll on a long drop\nlast move: %s   tiles knocked off: %d" % [str(player.get("last_move")), int(player.get("tiles_knocked"))]
+	elif player.get("parkour_enabled"):
+		text += "\nSpace: jump, vault, climb (hold W in the air to catch a ledge)  -  Shift: sprint  -  Ctrl: crouch, slide at a sprint, roll on a long drop, back off an edge to hang"
 	if world != null:
 		# Doors and windows of the real houses, used the way the test yard uses them.
 		_message_time = maxf(_message_time - delta, 0.0)
@@ -2049,11 +2570,13 @@ func _process(delta: float) -> void:
 		var target := _nearest_target()
 		if target != null and not player.fly_mode:
 			prompt = str(target.interaction_prompt(player)) if target.has_method("interaction_prompt") else ""
-			if Input.is_key_pressed(KEY_E) and target.has_method("hold_interact"):
+			# (E on the keyboard, RB on the pad: the game's own "interact" action.)
+			if (Input.is_key_pressed(KEY_E) or Input.is_action_pressed("sr_interact")) and target.has_method("hold_interact"):
 				var done: float = target.hold_interact(player, delta)
 				if done > 0.0 and done < 1.0: prompt += "   %d%%" % int(done * 100.0)
-		text += "\nE use / hold · left mouse shoot · C crowbar (%s)   ·   houses with insides %d, seen from outside %d\n%s\n%s" % [
-			"carried" if bool(player.get_meta("has_crowbar", false)) else "not carried", world.count(World.Level.FULL), world.count(World.Level.LOOK), prompt, _message if _message_time > 0.0 else ""]
+		var bar_hint := "C crowbar" if get_tree().get_first_node_in_group("loot_inventory") == null else "I / Tab bag · F take all · V crowbar, left mouse swing · H bandage"
+		text += "\nE use / hold · left mouse shoot · %s (%s)   ·   houses with insides %d, seen from outside %d\n%s\n%s" % [
+			bar_hint, "carried" if bool(player.get_meta("has_crowbar", false)) else "not carried", world.count(World.Level.FULL), world.count(World.Level.LOOK), prompt, _message if _message_time > 0.0 else ""]
 	_hud.text = text
 
 
@@ -2098,14 +2621,63 @@ func _shoot() -> void:
 		what = (what as Node).get_parent() if what is Node else null
 
 
+## A body-worn light clipped to the chest strap (owner, 2026-12-16: "a flashlight on my player's
+## chest"). G switches it. It hangs on the body, not the eyes: it follows where he faces and only
+## part of where he looks up or down, as a light on a vest does. Off at start.
+var _chest_light: SpotLight3D
+const CHEST_LIGHT_PITCH_SHARE := 0.55
+
+func _add_chest_light() -> void:
+	_chest_light = SpotLight3D.new()
+	_chest_light.name = "ChestLight"
+	_chest_light.position = Vector3(-0.08, 1.30, -0.16)   # left chest, in front of the sternum
+	_chest_light.spot_range = 38.0
+	_chest_light.spot_angle = 28.0
+	_chest_light.spot_angle_attenuation = 1.6
+	_chest_light.spot_attenuation = 1.4
+	_chest_light.light_energy = 2.2
+	_chest_light.light_color = Color(1.0, 0.95, 0.88)      # neutral white LED, slightly warm
+	_chest_light.shadow_enabled = true
+	_chest_light.visible = false
+	player.add_child(_chest_light)
+
+func _tick_chest_light() -> void:
+	if _chest_light == null or not _chest_light.visible: return
+	var camera: Camera3D = player.get("camera")
+	var pitch := camera.global_rotation.x if camera != null else 0.0
+	_chest_light.rotation = Vector3(pitch * CHEST_LIGHT_PITCH_SHARE, 0.0, 0.0)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_G and _chest_light != null:
+		_chest_light.visible = not _chest_light.visible
+		return
+	# Pad: D-pad down (the owner's pick). Its other jobs stay: zoom out when aimed through a scope,
+	# and "lower weapon", which only works in raids (extraction_mode), not in Map 1.
+	if event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_DOWN and _chest_light != null and is_instance_valid(player) and not bool(player.get("ads")):
+		_chest_light.visible = not _chest_light.visible
 	if world != null and is_instance_valid(player) and not player.fly_mode and event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_shoot()
+		# (The weapon-free body has no gun, so the map fires a test shot for it. The real player
+		# fires his own: with both, every click was two shots.)
+		if parkour: _shoot()
+		return
+	# RB on the pad opens and uses things, as E does on the keyboard.
+	if event is InputEventJoypadButton and event.is_action_pressed("sr_interact", false):
+		if world != null and is_instance_valid(player) and not player.fly_mode:
+			var near_thing := _nearest_target()
+			if near_thing != null and near_thing.has_method("interact"): near_thing.interact(player)
+		return
+	# Y on the keyboard or the pad: the next gun he carries.
+	if event.is_action_pressed("sr_weapon_next", false) and not event.is_echo():
+		_next_gun()
+		return
+	# T on the keyboard, View on the pad: the next sight the gun in his hands takes (docs/SIGHTS.md).
+	if (event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_T) or (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_BACK):
+		_next_sight()
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo): return
 	match (event as InputEventKey).keycode:
 		KEY_L:
-			for label: Label3D in labels: label.visible = not label.visible
+			_show_markers(not debug_markers)
 		KEY_BRACKETRIGHT: _jump(1)
 		KEY_BRACKETLEFT: _jump(-1)
 		KEY_E:
@@ -2113,13 +2685,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				var target := _nearest_target()
 				if target != null and target.has_method("interact"): target.interact(player)
 		KEY_C:
-			if world != null and is_instance_valid(player): player.set_meta("has_crowbar", not bool(player.get_meta("has_crowbar", false)))
+			# The stand-in crowbar, only when the loot slice is not installed: with it, a real
+			# crowbar has to be found, and C is the roll key.
+			if world != null and is_instance_valid(player) and get_tree().get_first_node_in_group("loot_inventory") == null:
+				player.set_meta("has_crowbar", not bool(player.get_meta("has_crowbar", false)))
 
 
 func _jump(step: int) -> void:
 	if viewpoints.is_empty() or not is_instance_valid(player): return
 	_view_index = posmod(_view_index + step, viewpoints.size())
 	var view: Dictionary = viewpoints[_view_index]
+	if player.get("parkour_enabled"): player.parkour.reset(player)
 	player.global_position = view.at
 	player.velocity = Vector3.ZERO
 	if world != null: world.cut()

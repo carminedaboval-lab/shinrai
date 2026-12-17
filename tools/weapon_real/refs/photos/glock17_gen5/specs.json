@@ -1,0 +1,27 @@
+{
+  "item": "Glock 17 Gen 5 MOS",
+  "fetched": "2026-12-16",
+  "sources": {
+    "glock_eu": "https://eu.glock.com/en/products/pistols/g17-gen5-mos (technical data table)",
+    "glock_us_spec_via_search": "us.glock.com G17 Gen5 MOS spec sheet, quoted in search results (not opened directly)"
+  },
+  "published": {
+    "overall_length_mm": {"value": 202, "src": "glock_eu"},
+    "slide_length_mm": {"value": 186, "src": "glock_eu"},
+    "overall_width_mm": {"value": 34, "src": "glock_eu"},
+    "slide_width_mm": {"value": 25.5, "src": "glock_eu"},
+    "height_incl_magazine_mm": {"value": 139, "src": "glock_eu"},
+    "sight_radius_mm": {"value": 169, "note": "polymer sights; 168 steel, 167 GNS", "src": "glock_eu"},
+    "trigger_distance_mm": {"value": 70, "src": "glock_eu"},
+    "barrel_length_mm": {"value": 114, "src": "glock_us_spec_via_search"},
+    "mass_without_magazine_g": {"value": 625, "src": "glock_us_spec_via_search"},
+    "mass_loaded_g": {"value": 945, "src": "glock_us_spec_via_search"},
+    "magazine_capacity": {"value": 17, "optional": [10, 24], "src": "glock_us_spec_via_search"},
+    "rail": {"value": "GLOCK accessory rail on the dust cover (not MIL-STD-1913); MOS optic cut with adapter plates", "src": "glock_eu feature list"}
+  },
+  "measured_from_photos": {
+    "height_incl_magazine_mm": {"value": 138.8, "photo": "glock_mfr_3d_c06_left_side.png", "scale": "3.48 px/mm from 202 mm OAL", "note": "agrees with the published 139 mm"},
+    "rail_length_mm": {"value": null, "note": "not measured"}
+  },
+  "not_found": ["published accessory rail length", "published MOS plate / optic-cut dimensions"]
+}

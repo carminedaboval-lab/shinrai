@@ -1,0 +1,29 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/weapons/optics/lpvo_1_6/lpvo_1_6_geometry.glb" id="1"]
+[ext_resource type="Script" path="res://scripts/weapon_real_finish.gd" id="2"]
+
+[node name="KagerouK6" type="Node3D"]
+script = ExtResource("2")
+metadata/real_counterpart = "1-6x24 LPVO: body and every size from the Nightforce NX8 1-8x24 F1 (capped windage, exposed 0.5 MOA elevation, illumination with off detents, integrated throw lever), zoom capped at 1-6x and the reticle in the second focal plane as on a Vortex Razor HD Gen II 1-6x24; FC-MOA style segmented circle-dot reticle; Vortex Sport Cantilever 30 mm 2 in offset mount (CM-202)"
+metadata/title = "KAGEROU / K6 LPVO"
+metadata/magnification = 6.0
+metadata/min_mag = 1.0
+metadata/max_mag = 6.0
+metadata/focal_plane = "second"
+metadata/reticle_calibration_mag = 6.0
+metadata/eye_relief_m = 0.095
+metadata/aperture_radius_m = 0.0156
+metadata/field_of_view_deg_min_mag = 21.9
+metadata/field_of_view_deg_max_mag = 3.9
+metadata/reticle_shader = "res://assets/weapons/optics/lpvo_1_6/circle_dot_reticle.gdshader"
+metadata/window_tint = Color(0.30, 0.55, 0.42, 0.12)
+metadata/sight_height_above_rail_m = 0.0404
+
+[node name="Geometry" parent="." instance=ExtResource("1")]
+
+[node name="RearSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.0404, -0.0889)
+
+[node name="FrontSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.0404, 0.121)

@@ -29,8 +29,9 @@ position = Vector3(0.062, 0.132, 0)
 position = Vector3(-0.249, 0.132, 0)
 
 [node name="OpticSocket" type="Marker3D" parent="."]
-position = Vector3(-0.034, 0.1017, 0)
-rotation = Vector3(0, -1.5707963267949, 0)
+position = Vector3(-0.034, 0.10303, 0)
+rotation = Vector3(-0.00826, -1.5707963267949, 0)
+metadata/note = "On the 30 MOA scope base: at its spline tops and following its slope (tests/probe_sights.gd)."
 
 [node name="BoltRelease" type="Marker3D" parent="."]
 position = Vector3(0.046, 0.077, 0.018)

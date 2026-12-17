@@ -46,7 +46,10 @@ void fragment() {
 	float brushing = grain_noise(surface_mm * vec2(0.12, 4.0)) - 0.5;
 	brushing *= 1.0 - smoothstep(0.10, 0.45, pixel_width);
 	float patina = grain_noise(surface_mm * vec2(0.04, 0.34)) - 0.5;
-	float scratch = scuffs(surface_mm, pixel_width);
+	// The tiled scuff grid (scuffs(), cells 9.2 x 2 mm) drew the same crossing
+	// dashes along the whole strip: a uniform overlay with no cause behind it.
+	// The holster and hand marks live in the slide's baked use map instead.
+	float scratch = 0.0;
 	// The two upper facets retain more of their graphite finish than the long sill.
 	float upper = step(15.0, surface_mm.y);
 	vec3 finish = mix(vec3(0.143, 0.135, 0.130), vec3(0.120, 0.115, 0.111), upper);

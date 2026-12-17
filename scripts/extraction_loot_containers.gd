@@ -2,6 +2,7 @@ extends RefCounted
 const Supply=preload("./extraction_weapon_supplies.gd")
 const Clothing=preload("./extraction_clothing.gd")
 const Tables = preload("./extraction_loot_tables.gd")
+const Household = preload("./extraction_household_items.gd")
 const CONTEXT_TYPE := "context_supply_case"
 const Cans = preload("./extraction_canned_food.gd")
 ## Loot data and per-raid container state. No wearable pack or loose-world spawning.
@@ -20,7 +21,7 @@ const ITEMS := [
 	{"id":"bottled_water_open", "icon_path":"res://assets/ui/items/loot/bottled_water_open.png", "title":"Bottled water (open)", "value":2, "mass_kg":0.27, "description":"An opened bottle of water. Stored separately from closed bottles.", "world_spawn":false},
 	{"id":"sports_bottle_closed", "icon_path":"res://assets/ui/items/loot/sports_bottle_closed.png", "title":"Sports bottle (closed)", "value":14, "mass_kg":0.65, "description":"A closed reusable sports bottle. Recoverable supplies.", "world_spawn":false},
 	{"id":"sports_bottle_open", "icon_path":"res://assets/ui/items/loot/sports_bottle_open.png", "title":"Sports bottle (open)", "value":7, "mass_kg":0.35, "description":"An opened reusable sports bottle. Stored separately from closed bottles.", "world_spawn":false}
-] + Cans.ITEMS + Tables.ITEMS + Supply.ITEMS + Clothing.ITEMS
+] + Cans.ITEMS + Tables.ITEMS + Supply.ITEMS + Clothing.ITEMS + Household.ITEMS
 
 static func spec(id: String) -> Dictionary:
 	for item: Dictionary in ITEMS:
@@ -30,6 +31,8 @@ static func spec(id: String) -> Dictionary:
 
 static func allows_spawn(id: String, context: String) -> bool:
 	if Cans.is_opened(id): return false
+	# Map 1's household things are placed by Map 1's own furnishing, never by the park's rolls.
+	if bool(spec(id).get("household", false)): return false
 	if Tables.POOLS.has(context): return Tables.allows(id,context)
 	if context == "bench":
 		return id in BENCH_IDS

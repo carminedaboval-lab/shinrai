@@ -1,0 +1,25 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/weapons/optics/acog_ta31/taka_t4_geometry.glb" id="1"]
+[ext_resource type="Script" path="res://scripts/weapon_real_finish.gd" id="2"]
+
+[node name="TakaT4" type="Node3D"]
+script = ExtResource("2")
+metadata/real_counterpart = "Trijicon ACOG TA31F 4x32, red .223 BAC chevron, fibre optic + tritium, TA51 flattop mount"
+metadata/title = "TAKA / T4 PRISM"
+metadata/magnification = 4.0
+metadata/eye_relief_m = 0.038
+metadata/aperture_radius_m = 0.0095
+metadata/field_of_view_deg = 7.0
+metadata/reticle_shader = "res://assets/weapons/optics/acog_ta31/chevron_reticle.gdshader"
+metadata/window_tint = Color(0.35, 0.62, 0.58, 0.14)
+metadata/sight_height_above_rail_m = 0.041
+
+[node name="Geometry" parent="." instance=ExtResource("1")]
+rotation = Vector3(0, 1.5707964, 0)
+
+[node name="RearSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.041, -0.1048)
+
+[node name="FrontSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.041, 0.0141)

@@ -14,6 +14,10 @@ const KitNoise := preload("res://scripts/interior_kit/noise.gd")
 const ShellMesh := preload("res://scripts/interior_kit/shell_mesh.gd")
 const DoorLeaf := preload("res://scripts/interior_kit/door_leaf.gd")
 const RobotParts := preload("res://scripts/robots/robot_parts.gd")
+## The loot slice's shared calls (scripts/loot/loot_api.gd): the carried bar's tier, how long a
+## job takes with it, the wear one job costs, and a noise the zombies hear too. Without the
+## slice's inventory each falls back to what this door did before (5 s, no wear).
+const LootApi := preload("res://scripts/loot/loot_api.gd")
 
 # ---- defaults (mine, easy to change) -----------------------------------------------------
 ## Seconds the crowbar must be held on a locked door before the lock gives.
@@ -43,6 +47,8 @@ var lock_hits := 0
 var pry_seconds := 0.0
 ## How it came to be unlocked: "", "crowbar", "shots", "chip" or "inside".
 var opened_with := ""
+## True when the bar broke on the job that forced this lock (the lock gave all the same).
+var last_wear_broke := false
 ## Which side of the door is the room it opens into: +1 or -1 along the door's own z.
 var room_side := 1.0
 ## False in headless tests: the door works the same but draws nothing.
@@ -117,6 +123,8 @@ static func has_crowbar(actor: Node) -> bool:
 	if not is_instance_valid(actor): return false
 	if actor.get("has_crowbar") == true or bool(actor.get_meta("has_crowbar", false)): return true
 	if not actor.is_inside_tree(): return false
+	# The loot slice's inventory: a crowbar or the heavy bar that is not broken.
+	if LootApi.inventory(actor) != null and LootApi.tool_tier(actor) >= LootApi.TIER_CROWBAR: return true
 	var raid := actor.get_tree().get_first_node_in_group("shinrai_survival_run")
 	if raid == null: return false
 	var bag: Variant = raid.get("bag")
@@ -166,13 +174,24 @@ func hold_interact(actor: Node3D, delta: float) -> float:
 	_hold_frame = frame
 	if pry_seconds >= _noise_at:
 		_noise_at += CROWBAR_NOISE_INTERVAL
-		KitNoise.emit(self, lock_point(), CROWBAR_NOISE_RADIUS, &"crowbar_pry")
+		LootApi.make_noise(self, lock_point(), CROWBAR_NOISE_RADIUS, &"crowbar_pry")
 	pry_seconds += delta
-	if pry_seconds < CROWBAR_SECONDS - 0.0001: return pry_seconds / CROWBAR_SECONDS
-	KitNoise.emit(self, lock_point(), CROWBAR_NOISE_RADIUS, &"door_forced")
+	# CROWBAR_SECONDS with a crowbar; the heavy bar of the loot slice is quicker (job_seconds).
+	var needed := pry_seconds_needed(actor)
+	if pry_seconds < needed - 0.0001: return pry_seconds / needed
+	LootApi.make_noise(self, lock_point(), CROWBAR_NOISE_RADIUS, &"door_forced")
 	forced = true
+	# One lock's wear on the bar (loot_api WEAR.lock). If it broke doing it, the lock still gave.
+	last_wear_broke = not LootApi.wear_tool(actor, "lock")
 	_release(actor, "crowbar")
 	return 1.0
+
+
+## How long `actor` must hold the bar on this lock: CROWBAR_SECONDS, or what the slice's
+## inventory says its tool takes (the heavy bar is faster).
+func pry_seconds_needed(actor: Node) -> float:
+	if LootApi.inventory(actor) == null: return CROWBAR_SECONDS
+	return maxf(LootApi.job_seconds(actor, "lock"), 0.2)
 
 
 ## A bullet struck the leaf at `at`. Only a hit on the lock counts; the shot's own noise is

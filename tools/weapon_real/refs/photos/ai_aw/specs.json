@@ -1,0 +1,18 @@
+{
+  "item": "Accuracy International Arctic Warfare (AW) / L96A1 family; photo is the Swedish Psg 90",
+  "fetched": "2026-12-16",
+  "sources": {
+    "wikipedia": "https://en.wikipedia.org/wiki/Accuracy_International_Arctic_Warfare (one family-wide infobox)"
+  },
+  "published": {
+    "overall_length_mm": {"value": 1180, "note": "AW, 660 mm barrel. The L96A1 is usually quoted shorter (about 1124 mm); not confirmed this session", "src": "wikipedia"},
+    "barrel_length_mm": {"value": 660, "src": "wikipedia"},
+    "mass_kg": {"value": 6.5, "src": "wikipedia"},
+    "magazine_capacity": {"value": 10, "note": ".308 double-stack detachable box", "src": "wikipedia"},
+    "rail": {"value": "AW: integral scope base / Picatinny-type rail on the action, depending on the year; not confirmed this session", "src": "unconfirmed"}
+  },
+  "measured_from_photos": {
+    "scale_right_px_per_mm": {"value": 0.93, "photo": "psg90_armemuseum_right_side.jpg", "basis": "1180 mm OAL, end points by eye"}
+  },
+  "not_found": ["published height, width and length of pull", "a high-resolution square-on photo of an AW or L96A1", "the left side on disk (found: Psg 90 AM.068399 (1).jpg, download blocked by HTTP 429)"]
+}

@@ -559,6 +559,12 @@ static func settings_contents(content: VBoxContainer, high_quality: bool, on_gra
 	var edge := card(content, "EDGE FILTER", 12, 8)
 	segmented(edge, settings.FILTER_LABELS, settings.filter_index(), func(index: int) -> void: settings.set_filter(index), 16)
 	wrapped(text(edge, "A light extra pass over remaining jagged edges. Applies at once.", 14, MUTED))
+	var hud := card(content, "HUD", 12, 8)
+	segmented(hud, settings.HUD_LABELS, settings.hud_index(), func(index: int) -> void: settings.set_hud(index), 16)
+	wrapped(text(hud, "Standard shows the compass and your health only when they matter. Minimal shows nothing but the world. Tactical keeps both on.", 14, MUTED))
+	var view := card(content, "FIELD OF VIEW", 12, 8)
+	fov_slider(view, settings)
+	wrapped(text(view, "How wide you see when not aiming, in degrees across the screen. 90 is the default. Aiming and scopes stay the same. Applies at once.", 14, MUTED))
 	section(content, "CONTROLS", 12)
 	var pad := card(content, "CONTROLLER", 12, 3)
 	for row: Array in [["LS / RS", "Move / look"], ["L3", "Sprint"], ["A / B", "Jump / crouch"], ["X", "Reload"], ["Y", "Weapons"], ["RT / LT", "Fire / aim"], ["RB", "Interact"], ["LB", "Heal"], ["Dpad Up / Down", "Eat / lower weapon"], ["View / Menu", "Inventory / pause"], ["Hold R3", "Vitals  ·  R3 + X check magazine"], ["Menus", "Dpad or LS navigate · A select · B back"], ["Inventory", "LB-RB categories · Y cargo actions"]]:
@@ -567,6 +573,41 @@ static func settings_contents(content: VBoxContainer, high_quality: bool, on_gra
 	for row: Array in [["W A S D", "Move"], ["Shift", "Sprint"], ["Ctrl", "Crouch"], ["Space", "Jump"], ["LMB / RMB", "Fire / aim"], ["R", "Reload"], ["J", "Check magazine"], ["B", "Lower weapon"], ["Hold E", "Interact"], ["Hold H", "Heal"], ["Hold V", "Vitals"], ["I / Tab", "Inventory / map"], ["Esc", "Pause"], ["T", "Target"], ["F7", "Graphics"]]:
 		_control_row(keys, str(row[0]), str(row[1]))
 	return choice
+
+## Field-of-view slider (horizontal degrees, shinrai_settings.gd FOV_MIN..FOV_MAX) with its
+## value beside it. Mouse drag, arrow keys or the stick's left/right move it a degree at a time.
+static func fov_slider(parent: Node, settings: GDScript) -> HSlider:
+	var row := hbox(parent, 12)
+	var slider := HSlider.new()
+	slider.name = "FovSlider"
+	slider.min_value = settings.FOV_MIN
+	slider.max_value = settings.FOV_MAX
+	slider.step = 1.0
+	slider.value = settings.fov()
+	slider.focus_mode = Control.FOCUS_ALL
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size.y = 28
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var track := style(Color(0.035, 0.045, 0.038, 0.40), TILE_BORDER, 0)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	slider.add_theme_stylebox_override("slider", track)
+	var fill := style(Color(MINT, 0.55), MINT, 0)
+	fill.content_margin_top = 3
+	fill.content_margin_bottom = 3
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	slider.add_theme_stylebox_override("focus", style(Color(0, 0, 0, 0), PAPER, 4, 2))
+	row.add_child(slider)
+	var shown := text(row, "%d°" % int(slider.value), 17, PAPER, true)
+	shown.custom_minimum_size.x = 48
+	shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	shown.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.value_changed.connect(func(value: float) -> void:
+		shown.text = "%d°" % int(value)
+		settings.set_fov(value))
+	return slider
 
 static func _control_row(parent: Node, key: String, what: String) -> void:
 	var row := hbox(parent, 12)

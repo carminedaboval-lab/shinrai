@@ -1,0 +1,32 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/weapons/optics/aimpoint_t2/aimpoint_t2_geometry.glb" id="1"]
+[ext_resource type="Script" path="res://assets/weapons/optics/rmr/red_dot_optic.gd" id="2"]
+
+[node name="AkariMicroDot" type="Node3D"]
+script = ExtResource("2")
+dot_moa = 2.0
+dot_color = Color(1, 0.012, 0.008, 1)
+dot_bloom = 0.14
+coat_color = Color(0.66, 0.95, 0.2, 1)
+body_tint = Color(0.95, 0.98, 0.88, 1)
+coat_strength = 0.75
+iridescence = 0.15
+ocular_coat = Color(0.55, 0.5, 0.85, 1)
+metadata/title = "AKARI / A2 MICRO DOT"
+metadata/real_counterpart = "Aimpoint Micro T-2, 2 MOA, on Aimpoint LRP mount with 39 mm spacer (item 200198, lower 1/3 co-witness); flip covers open"
+metadata/dot_moa = 2.0
+metadata/magnification = 1.0
+metadata/reticle_shader = "res://assets/weapons/optics/rmr/red_dot_reticle.gdshader"
+metadata/window_tint = Color(0.66, 0.95, 0.2, 0.1)
+metadata/sight_height_above_rail_m = 0.039
+metadata/optical_axis_above_rail_m = 0.039
+metadata/size_mm = Vector3(41, 36, 68)
+
+[node name="Geometry" parent="." instance=ExtResource("1")]
+
+[node name="RearSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.039, -0.034)
+
+[node name="FrontSight" type="Marker3D" parent="."]
+position = Vector3(0, 0.039, 0.034)

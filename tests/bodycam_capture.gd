@@ -9,6 +9,7 @@ extends SceneTree
 # The player is driven through player.test_input_override, so the real mouse
 # pointer is not captured while this runs.
 const ControllerInput = preload("res://scripts/shinrai_input.gd")
+const BodycamReticle = preload("res://scripts/fx/bodycam_reticle.gd")
 var out_dir := "user://bodycam_capture"
 var want_ads := false
 var want_forward := false
@@ -75,6 +76,79 @@ func face(yaw: float, pitch: float) -> void:
 	if player.head != null:
 		player.head.rotation.x = pitch
 	await frames(30)
+
+## Share of the picture covered by the first-person arms and gun (viewmodel layer), in percent.
+func view_share() -> float:
+	var cam := root.get_camera_3d()
+	var mask: int = cam.cull_mask
+	var images: Array[Image] = []
+	for only: int in [1 << 19, 0]:
+		cam.cull_mask = only
+		await process_frame
+		await RenderingServer.frame_post_draw
+		images.append(root.get_texture().get_image())
+	cam.cull_mask = mask
+	var gun := images[0]
+	var sky := images[1]
+	var hit := 0
+	var total := 0
+	for y in range(0, gun.get_height(), 2):
+		for x in range(0, gun.get_width(), 2):
+			var a := gun.get_pixel(x, y)
+			var b := sky.get_pixel(x, y)
+			total += 1
+			if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > 0.06:
+				hit += 1
+	return 100.0 * hit / maxf(total, 1.0)
+
+## Screen positions over n frames (aimed): front sight and a post 20 m ahead.
+func track(rig: Node, n: int, fire: bool) -> String:
+	var gun_pts: Array[Vector2] = []
+	var world_pts: Array[Vector2] = []
+	var post := Vector3(0, 1.5, -20)
+	for i in n:
+		if fire and i == 2:
+			player.set("_fire_requested", true)
+		await physics_frame
+		await process_frame
+		var vm: Node = player.get("uzi_viewmodel")
+		var sights: PackedVector3Array = vm.call("get_sight_world_points") if vm != null else PackedVector3Array()
+		if sights.size() != 2:
+			continue
+		var view := root.get_visible_rect().size
+		var g: Vector2
+		var w: Vector2
+		if bool(rig.get("enabled")):
+			var lens: Camera3D = rig.get("lens")
+			var half: float = deg_to_rad(float((rig.get_script() as GDScript).get_script_constant_map().get("LENS_H_DEG", 135.0))) * 0.5
+			var args := [half, float(rig.get("_tan_src_h")), view.x / view.y, float(rig.get("lens_strength")), view]
+			g = BodycamReticle.screen_point(lens, sights[1], args[0], args[1], args[2], args[3], args[4])
+			w = BodycamReticle.screen_point(lens, post, args[0], args[1], args[2], args[3], args[4])
+		else:
+			g = player.camera.unproject_position(sights[1])
+			w = player.camera.unproject_position(post)
+		gun_pts.append(g)
+		world_pts.append(w)
+	var rel: Array[Vector2] = []
+	for i in gun_pts.size():
+		rel.append(gun_pts[i] - world_pts[i])
+	return "gun_pp=%s world_pp=%s gun_vs_world_pp=%s gun_peak_from_start=%.1f" % [_pp(gun_pts), _pp(world_pts), _pp(rel), _peak(gun_pts)]
+
+func _pp(pts: Array[Vector2]) -> String:
+	if pts.is_empty():
+		return "n/a"
+	var lo := pts[0]
+	var hi := pts[0]
+	for p: Vector2 in pts:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	return "(%.1f,%.1f)" % [hi.x - lo.x, hi.y - lo.y]
+
+func _peak(pts: Array[Vector2]) -> float:
+	var best := 0.0
+	for p: Vector2 in pts:
+		best = maxf(best, p.distance_to(pts[0]))
+	return best
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, checker: Texture2D = null) -> void:
 	var body := StaticBody3D.new()
@@ -474,6 +548,59 @@ func run() -> void:
 		await shot("pistol_aim_normal")
 		await aim(false)
 		await shot("pistol_rest_normal")
+		quit(0)
+		return
+
+	# --share: how much of the picture the arms and gun take, aimed, per gun, in the
+	# chest lens and in the normal view. Two extra renders per shot: the viewmodel
+	# layer alone and nothing at all (sky only); a pixel that differs is the gun or arms.
+	if OS.get_cmdline_user_args().has("--share"):
+		var share_guns: Array = ["raiden_r56", "kite", "hayate", "akane"]
+		for id: String in share_guns:
+			if not await equip(id):
+				continue
+			for view: String in ["bodycam", "normal"]:
+				rig.call("set_enabled", view == "bodycam")
+				await face(base_yaw, 0.0)
+				await aim(true)
+				await frames(30)
+				await shot("share_%s_%s" % [id, view])
+				print("SHARE %s %s %.1f%%" % [id, view, await view_share()])
+				await aim(false)
+		quit(0)
+		return
+
+	# --motion: how much the gun moves in the picture, aimed: standing still, walking,
+	# and through one shot. Screen positions of the front sight and of a post 20 m
+	# away, mapped through the fisheye, printed as peak-to-peak pixels.
+	if OS.get_cmdline_user_args().has("--motion"):
+		var motion_gun := "akane"
+		var mgi := OS.get_cmdline_user_args().find("--gun")
+		if mgi >= 0 and mgi + 1 < OS.get_cmdline_user_args().size():
+			motion_gun = OS.get_cmdline_user_args()[mgi + 1]
+		if not await equip(motion_gun):
+			quit(1)
+			return
+		for view: String in ["bodycam", "normal"]:
+			rig.call("set_enabled", view == "bodycam")
+			player.global_position = start_pos
+			player.velocity = Vector3.ZERO
+			await face(base_yaw, 0.0)
+			await aim(true)
+			await frames(60)
+			print("MOTION %s %s still %s" % [motion_gun, view, await track(rig, 180, false)])
+			player.global_position = Vector3(4, 0.2, 6)
+			await face(base_yaw, 0.0)
+			want_forward = true
+			await frames(60)
+			print("MOTION %s %s walk %s" % [motion_gun, view, await track(rig, 180, false)])
+			want_forward = false
+			player.global_position = start_pos
+			player.velocity = Vector3.ZERO
+			await face(base_yaw, 0.0)
+			await frames(60)
+			print("MOTION %s %s shot %s" % [motion_gun, view, await track(rig, 40, true)])
+			await aim(false)
 		quit(0)
 		return
 

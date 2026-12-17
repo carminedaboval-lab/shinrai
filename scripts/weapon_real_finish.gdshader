@@ -34,6 +34,11 @@ uniform float polish = 0.5;
 // screen-space curvature estimate, which fades out with distance.
 uniform bool use_masks = false;
 uniform sampler2D wear_masks : hint_default_black, filter_linear_mipmap, repeat_disable;
+// Cause-baked second mask (tools/weapon_real/wear_zones.py): R handling polish
+// on faces, G carbon, B brass smear. When present, the edge wear in the first
+// mask is already placed by cause, so the random contact patches are skipped.
+uniform bool use_masks2 = false;
+uniform sampler2D wear_masks2 : hint_default_black, filter_linear_mipmap, repeat_disable;
 
 varying vec3 p_obj;
 varying vec3 n_obj;
@@ -205,8 +210,9 @@ void fragment() {
 
 	// Edge wear on tight convex bevels: every edge lightens a little, the
 	// ones in high-contact patches go through to the base material.
-	float contact = smoothstep(0.38, 0.72, region);
-	float chips = smoothstep(0.2, 0.8, fine);
+	vec3 mk2 = use_masks2 ? texture(wear_masks2, UV).rgb : vec3(0.0);
+	float contact = use_masks2 ? 1.0 : smoothstep(0.38, 0.72, region);
+	float chips = use_masks2 ? 1.0 : smoothstep(0.2, 0.8, fine);
 	float worn = edge_wear * convex * mix(0.35, 1.0, contact) * mix(0.55, 1.0, chips);
 	bool coated_metal = pattern == 3 || pattern == 4 || pattern == 6 || (pattern == 8 && metallic > 0.5);
 	if (coated_metal) {
@@ -214,7 +220,8 @@ void fragment() {
 		vec3 thin = colour * 1.7 + vec3(0.03);
 		colour = mix(colour, mix(thin, wear_color, bare), min(worn * 2.0, 1.0));
 		metal = mix(metal, 1.0, bare);
-		rough = mix(rough, 0.34, bare);
+		// Rubbed-through anodising is satin bare alloy, not chrome.
+		rough = mix(rough, use_masks2 ? 0.40 : 0.34, bare);
 	} else if (pattern == 5) {
 		// Varnish rubbed off: paler, drier wood.
 		colour = mix(colour, colour * 1.35 + vec3(0.02, 0.012, 0.006), worn);
@@ -232,11 +239,38 @@ void fragment() {
 
 	// Handling polish: broad patches on rounded surfaces get a little sheen.
 	float handled = polish * rounded * smoothstep(0.5, 0.78, region);
+	float spec = 0.5;
+	float soot_amt = 0.0;
+	if (use_masks2) {
+		// Faces rubbed by hands, cheek and kit: smoothed to a satin sheen and a
+		// shade lighter where the dye has thinned.
+		// Polymer only takes a faint sheen; anodising and phosphate rub smoother.
+		handled = min(mk2.r * 1.6, 1.0) * (coated_metal ? 1.0 : 0.35);
+		rough -= handled * 0.08;
+	}
 	rough -= handled * 0.12;
 	colour *= 1.0 + handled * (coated_metal ? 0.06 : 0.03);
+	if (use_masks2) {
+		// Brass rubbed off ejected cases onto the deflector and port lip.
+		float brass = mk2.b;
+		colour = mix(colour, vec3(0.50, 0.38, 0.19), brass * 0.55);
+		metal = mix(metal, 0.85, brass * 0.5);
+		rough = mix(rough, 0.42, brass * 0.5);
+		// Carbon: matte powder soot, thickest next to the muzzle and port.
+		// On a dark finish carbon reads as a dry grey-brown powder film, flat
+		// against the oiled metal, darkest down in the slots and recesses.
+		float soot = smoothstep(0.04, 0.75, mk2.g);
+		vec3 soot_col = mix(vec3(0.016, 0.015, 0.013), vec3(0.062, 0.055, 0.045), baked_ao);
+		colour = mix(colour, soot_col, soot * 0.92);
+		rough = mix(rough, 0.88, soot * 0.65);
+		metal *= 1.0 - soot * 0.9;
+		spec = mix(spec, 0.15, soot);
+		soot_amt = soot;
+	}
 
 	// Dust and old oil in tight concave fillets.
-	float dusty = dust * concave * mix(0.5, 1.0, fine);
+	// (Crevices under carbon hold soot, not pale dust.)
+	float dusty = dust * concave * mix(0.5, 1.0, fine) * (1.0 - soot_amt);
 	colour = mix(colour, vec3(0.34, 0.32, 0.28), dusty * 0.28);
 	rough = mix(rough, 0.85, dusty * 0.5);
 	metal *= 1.0 - dusty * 0.5;
@@ -246,6 +280,7 @@ void fragment() {
 	ALBEDO = colour;
 	METALLIC = clamp(metal, 0.0, 1.0);
 	ROUGHNESS = clamp(rough, 0.08, 0.98);
+	SPECULAR = spec;
 
 	// Bump from the height field via screen-space derivatives; sub-pixel
 	// micro-texture fades out instead of sparkling.

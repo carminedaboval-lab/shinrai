@@ -1,0 +1,41 @@
+{
+  "item": "Schmidt & Bender PM II 3-12x50 (M40A5's scope type) with Badger Ordnance 34 mm rings",
+  "key": "sb_pm2_3_12",
+  "fetched": "2026-12-16",
+  "status_legend": {"published": "manufacturer number", "measured": "measured by us from a photo here", "derived": "computed from published numbers", "secondary": "retailer / third party"},
+  "scope": {
+    "length_mm": {"value": 342, "inch": 13.46, "status": "published", "source": "schmidtundbender.de/en/3-12x50-PM-II technical data (length at 0 dpt)"},
+    "main_tube_mm": {"value": 34, "status": "published", "note": "current production; several listings for the USMC/M40 configuration also give 34 mm. Some much older PM II scopes were 30 mm; not this model"},
+    "objective_outer_diameter_mm": {"value": 57, "status": "published"},
+    "ocular_outer_diameter_mm": {"value": 43.1, "status": "published"},
+    "objective_clear_mm": {"value": 50, "status": "published"},
+    "height_tube_bottom_to_turret_top_mm": {"value": 76.7, "status": "measured", "source": "sb_pm2_3-12x50_side_right.png, 260 px at 3.39 px/mm"},
+    "width_across_turrets_mm": {"value": null, "status": "not published", "note": "measure on sb_pm2_3-12x50_top.jpg at 3.34 px/mm"},
+    "mass_g": {"value": 860, "oz": 30.34, "status": "published", "note": "860-900 g depending on configuration"},
+    "magnification": {"value": "3-12x", "focal_plane": "first", "status": "published"},
+    "eye_relief_mm": {"value": 90, "inch": 3.54, "status": "published"},
+    "exit_pupil_mm": {"value": [14.3, 4.3], "status": "published"},
+    "field_of_view_m_at_100m": {"value": [11.09, 3.4], "status": "published"},
+    "parallax": {"value": "50 m to infinity (side focus on LP/P models)", "status": "published"},
+    "click": {"value": "0.1 mrad; elevation range 23 mrad", "status": "published"},
+    "illumination": {"value": "11 steps, red", "status": "published"},
+    "mounting": {"value": "ring mount", "status": "published"}
+  },
+  "rings_badger_ordnance_34mm": {
+    "part": "306-75 '34 MM Scope Ring, USMC M40a3, 1.0 in' (also 306-78 Max-50 1.0 in)",
+    "bore_mm": {"value": 34, "status": "published"},
+    "height_in": {"value": 1.0, "status": "published", "note": "Badger's nominal ring height; whether it is measured to the bore centre or to the bore bottom is not stated on the page. Retailer text calls the Max-50 '1 in wide', which may be the ring width"},
+    "rail_interface": {"value": "Picatinny cross-bolt with recoil lug, hex nut", "status": "published (photos)"},
+    "optical_centre_above_rail_mm": {"value": null, "status": "not published", "note": "measure on badger_306-75_34mm_ring_usmc_m40a3_front.png using the 34.0 mm bore as scale"}
+  },
+  "reticle": {
+    "pattern": "current: P3L / P4FL (mrad hash crosshair with thick outer posts and stepped ranging bars below). M40A5-era scopes are commonly described with a mil-dot style P4F/P4FL reticle; this is not confirmed from a USMC document",
+    "status": "published (S&B reticle images); M40A5 fit = secondary",
+    "files": ["reticle_sb_P4FL.png", "reticle_sb_P3L.png"]
+  },
+  "measured_from_photos": {
+    "right_side_sb_pm2_3-12x50_side_right.png": {"object_px": 1159, "px_per_mm": 3.39, "scale_feature": "length 342 mm", "caveat": "transparent PNG, square-on, best for height"},
+    "left_side_sb_pm2_3-12x50_side_left.jpg": {"object_px": 1160, "px_per_mm": 3.39, "scale_feature": "length 342 mm", "caveat": "drop shadow inflates height"},
+    "top_sb_pm2_3-12x50_top.jpg": {"object_px": 1143, "px_per_mm": 3.34, "scale_feature": "length 342 mm"}
+  }
+}

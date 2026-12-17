@@ -577,3 +577,183 @@ def stats(objs):
             if c.type == 'MESH':
                 total += len(c.data.vertices)
     return total
+
+
+# ---------------------------------------------------------------------------
+# Optics helpers (added for the optic rebuilds; existing functions unchanged).
+
+def _frame(axis):
+    """Orthonormal (u, v, w) in Blender space with w along a Godot axis vector."""
+    w = cv(axis).normalized()
+    q = w.to_track_quat('Z', 'Y').to_matrix()
+    return q.col[0], q.col[1], w
+
+
+def revolve(name, centre, axis, profile, material=None, seg=48, cap=True, flutes=0, flute_depth=0.0):
+    """Lathe a part about a Godot axis through `centre` (metres).
+    profile: [(t, r)] stations along the axis (t metres from centre, r radius),
+    in order. flutes > 0 cuts that many evenly spaced shallow V grooves into
+    every ring whose radius is the profile's largest (a real knurled/fluted
+    grip ring); seg is raised to a multiple of 2*flutes so each groove is a
+    crest-root-crest pair, not a texture."""
+    if flutes:
+        seg = max(seg, flutes * 2)
+        seg -= seg % (flutes * 2)
+    u, v, w = _frame(axis)
+    C = cv(centre)
+    rmax = max(r for _, r in profile)
+    bm = bmesh.new()
+    rings = []
+    for t, r in profile:
+        ring = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            rr = r
+            if flutes and abs(r - rmax) < 1e-7 and i % 2 == 1:
+                rr = r - flute_depth
+            ring.append(bm.verts.new(C + w * t + (u * math.cos(a) + v * math.sin(a)) * max(rr, 0.0)))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for i in range(seg):
+            j = (i + 1) % seg
+            bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]))
+    if cap:
+        if profile[0][1] > 1e-6:
+            bm.faces.new(list(reversed(rings[0])))
+        if profile[-1][1] > 1e-6:
+            bm.faces.new(rings[-1])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
+    o = _obj(name, bm, material)
+    _fix_normals(o)
+    smooth(o, 40.0)
+    return o
+
+
+def prism(name, pts2d, origin, axis_u, axis_v, depth_axis, d0, d1, material=None):
+    """Planar polygon [(a, b)] laid on the Godot plane origin + a*axis_u +
+    b*axis_v and extruded along depth_axis from d0 to d1 (all metres)."""
+    O, U, V, D = cv(origin), cv(axis_u), cv(axis_v), cv(depth_axis)
+    bm = bmesh.new()
+    a = [bm.verts.new(O + U * p[0] + V * p[1] + D * d0) for p in pts2d]
+    b = [bm.verts.new(O + U * p[0] + V * p[1] + D * d1) for p in pts2d]
+    n = len(pts2d)
+    bm.faces.new(a)
+    bm.faces.new(list(reversed(b)))
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    o = _obj(name, bm, material)
+    _fix_normals(o)
+    return o
+
+
+def text_flat(name, body, centre, size, material, normal=(0, 0, 1), up=(0, 1, 0), lift=0.00003,
+              align='CENTER', resolution=2, font_path=None, bold=False, spacing=1.0):
+    """Single-sided marking text (no extrude, low curve resolution so a line of
+    small print costs a few hundred triangles), laid on the plane through
+    `centre` facing Godot direction `normal`, letters' up along `up`, lifted
+    `lift` metres off the surface. Reads correctly when seen from `normal`."""
+    bpy.ops.object.text_add()
+    o = bpy.context.object
+    o.data.body = body
+    o.data.size = size
+    o.data.extrude = 0.0
+    o.data.resolution_u = resolution
+    o.data.align_x = align
+    o.data.align_y = 'CENTER'
+    if font_path:
+        o.data.font = bpy.data.fonts.load(font_path, check_existing=True)
+    if bold:
+        o.data.offset = size * 0.018
+    o.data.space_character = spacing
+    bpy.ops.object.convert(target='MESH')
+    o = bpy.context.object
+    o.name = name
+    N = cv(normal).normalized()
+    Up = cv(up).normalized()
+    R = Up.cross(N).normalized()
+    Up = N.cross(R).normalized()
+    M = Matrix((R, Up, N)).transposed().to_4x4()
+    o.matrix_world = Matrix.Translation(cv(centre) + N * lift) @ M
+    apply(o)
+    o.data.materials.clear()
+    o.data.materials.append(material)
+    # triangulate the n-gon letter faces so the export count is honest
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.to_mesh(o.data)
+    bm.free()
+    flat(o)
+    return o
+
+
+def quads(name, rects, centre, normal, up, material, lift=0.00003):
+    """Flat marking made of rectangles [(a0, b0, a1, b1)] in metres on the
+    plane through centre facing `normal` (a to the right, b along `up`):
+    tick marks, data-matrix cells, arrow shafts."""
+    N = cv(normal).normalized()
+    Up = cv(up).normalized()
+    R = Up.cross(N).normalized()
+    Up = N.cross(R).normalized()
+    C = cv(centre) + N * lift
+    bm = bmesh.new()
+    for a0, b0, a1, b1 in rects:
+        vs = [bm.verts.new(C + R * a + Up * b) for a, b in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))]
+        bm.faces.new(vs)
+    o = _obj(name, bm, material)
+    flat(o)
+    return o
+
+
+def polys(name, polygons, centre, normal, up, material, lift=0.00003):
+    """Flat marking made of convex polygons [[(a, b), ...]] (arrow heads, wedges)."""
+    N = cv(normal).normalized()
+    Up = cv(up).normalized()
+    R = Up.cross(N).normalized()
+    Up = N.cross(R).normalized()
+    C = cv(centre) + N * lift
+    bm = bmesh.new()
+    for poly in polygons:
+        bm.faces.new([bm.verts.new(C + R * a + Up * b) for a, b in poly])
+    o = _obj(name, bm, material)
+    flat(o)
+    return o
+
+
+def tri_count(objs):
+    """Triangles the exported meshes will have (n-gons fan-triangulated)."""
+    total = 0
+    for o in objs:
+        for c in [o] + list(o.children_recursive):
+            if c.type == 'MESH':
+                total += sum(len(p.vertices) - 2 for p in c.data.polygons)
+    return total
+
+
+def godot_bounds(objs):
+    """(min, max) of the meshes in Godot metres."""
+    lo = [9e9] * 3
+    hi = [-9e9] * 3
+    for o in objs:
+        for c in [o] + list(o.children_recursive):
+            if c.type != 'MESH':
+                continue
+            for v in c.data.vertices:
+                p = c.matrix_world @ v.co
+                g = (p.x, p.z, -p.y)
+                for i in range(3):
+                    lo[i] = min(lo[i], g[i])
+                    hi[i] = max(hi[i], g[i])
+    return lo, hi
+
+
+def to_optic_frame(objs):
+    """Turn parts built in the weapon frame (-X forward, +Z left) into the optic
+    scene frame used by OpticSocket children (+Z forward, +X left): a +90 deg
+    turn about the up axis, applied to the mesh data."""
+    R = Matrix.Rotation(math.pi / 2, 4, 'Z')
+    for o in objs:
+        if o.type == 'MESH':
+            o.matrix_world = R @ o.matrix_world
+            apply(o)

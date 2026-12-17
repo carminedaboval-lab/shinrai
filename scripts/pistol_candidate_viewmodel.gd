@@ -3,11 +3,13 @@ extends "res://scripts/uzi_viewmodel.gd"
 # Candidate presentation only; gameplay and ammunition remain owner-controlled.
 # Derived from supplied rig adapter; see SOURCE_CONTRACT.json for source hashes.
 const OPTIC_SCENES := {"reflex_01": "res://assets/weapons/optics/ame_reflex.tscn"}
+const PistolCatalog = preload("res://scripts/extraction_weapon_catalog.gd")
 @export var display_title := "HIBARI / H-9C"
 @export var reload_partial_seconds := 1.75
 @export var reload_empty_seconds := 2.25
 @export var slide_travel := 0.026
 @export var slide_cycle_seconds := 0.105
+@export_range(0.005, 0.20, 0.001, "suffix:s") var muzzle_flash_duration := 0.035
 @export var optic_mount_enabled := true
 @export_range(0.08, 0.8, 0.01, "suffix:m") var iron_eye_relief_m := ADS_REAR_DEPTH
 ## World scale of the supplied arms and hands. 1.48 is the rig's old enlarged
@@ -76,6 +78,7 @@ var _pistol_magazine_contact_weight := 0.0
 var _pistol_contact_target_world := Vector3.ZERO
 var _presentation_hold := false
 var _flash_timer := 0.0
+var _flash_frame_pending := false
 var _flash: MeshInstance3D
 var _flash_material: ShaderMaterial
 var _flash_light: OmniLight3D
@@ -118,9 +121,13 @@ func _process(delta: float) -> void:
 		entry.node.global_position += entry.velocity*delta
 		entry.node.rotate_object_local(Vector3.RIGHT,delta*entry.spin)
 	_flash_timer = maxf(0.0,_flash_timer-delta)
+	if _flash_frame_pending:
+		# A long render tick can otherwise expire the shot before the first draw.
+		_flash_timer = maxf(_flash_timer, muzzle_flash_duration * 0.72)
+		_flash_frame_pending = false
 	if is_instance_valid(_flash):
 		_flash.visible = _flash_timer > 0
-		var life := clampf(_flash_timer / .035,0.0,1.0)
+		var life := clampf(_flash_timer / muzzle_flash_duration,0.0,1.0)
 		_flash_material.set_shader_parameter("life",life)
 		_flash_light.light_energy = .85 * life
 
@@ -270,8 +277,15 @@ func _load_bundled_model() -> void:
 	play_equip()
 	status_changed.emit(display_title + " candidate ready")
 
+## The sight's scene: the catalogue's for a catalogued pistol (Akane + TAKA R3), else the
+## candidate's own table.
+func _optic_scene_path(id: String) -> String:
+	if PistolCatalog.WEAPONS.has(weapon_key):
+		return str(PistolCatalog.OPTICS[id].scene) if PistolCatalog.compatible(weapon_key, id) else ""
+	return str(OPTIC_SCENES.get(id, ""))
+
 func set_optic(id: String) -> bool:
-	if not id.is_empty() and (not optic_mount_enabled or not OPTIC_SCENES.has(id) or not ResourceLoader.exists(OPTIC_SCENES[id])):
+	if not id.is_empty() and (not optic_mount_enabled or _optic_scene_path(id).is_empty() or not ResourceLoader.exists(_optic_scene_path(id))):
 		return false
 	optic_id = id
 	if not _fitted:
@@ -287,17 +301,20 @@ func set_optic(id: String) -> bool:
 	optic_model = null
 	reticle_material = null
 	if not id.is_empty():
-		optic_model = (load(OPTIC_SCENES[id]) as PackedScene).instantiate() as Node3D
+		optic_model = (load(_optic_scene_path(id)) as PackedScene).instantiate() as Node3D
+		# Along the slide to the plate (catalogue optic_rail_offset_m).
+		optic_model.position = Vector3(0.0, 0.0, PistolCatalog.rail_offset(weapon_key, id))
 		optic_socket.add_child(optic_model)
 		_prepare_imported_nodes(optic_model)
 		for mesh: MeshInstance3D in optic_model.find_children("*", "MeshInstance3D", true, false):
 			if str(mesh.name).contains("OpticGlass"):
 				if str(mesh.name).contains("Rear"):
-					reticle_material = ShaderMaterial.new()
-					reticle_material.shader = PrismReticle if id == "prism_01" else Reticle
+					reticle_material = PrismView.reticle_material_for(optic_model, id == "prism_01")
 					if id == "prism_01":
 						reticle_material.set_shader_parameter("eye_relief_m",ADS_REAR_DEPTH)
 					mesh.material_override = reticle_material
+				elif PrismView.owns_glass(optic_model):
+					pass
 				else:
 					var glass := StandardMaterial3D.new()
 					glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -324,11 +341,19 @@ func set_optic(id: String) -> bool:
 func get_ads_eye_relief() -> float:
 	# Pistols can extend their iron sights to a two-hand aiming distance while
 	# retaining the optic's existing camera position.
-	return iron_eye_relief_m if optic_id.is_empty() else ADS_REAR_DEPTH
+	if optic_id.is_empty(): return iron_eye_relief_m
+	if is_instance_valid(optic_model) and optic_model.has_meta("window_tint"):
+		# A real-counterpart dot is seen from where the irons are: arms out, head still.
+		return PistolCatalog.sight_eye_relief(weapon_key, optic_id, optic_model.position.z + (optic_model.get_node("RearSight") as Node3D).position.z)
+	return ADS_REAR_DEPTH
+
+## Zoom of the sight now: pistol sights are all 1x.
+func get_sight_magnification() -> float:
+	return 1.0
 
 func _update_sight_alignment() -> void:
 	if is_instance_valid(optic_model):
-		var reference := assembly_reference * optic_socket_rest
+		var reference := assembly_reference * optic_socket_rest * optic_model.transform
 		rear_sight_point.position = reference * optic_model.get_node("RearSight").position
 		front_sight_point.position = reference * optic_model.get_node("FrontSight").position
 	else:
@@ -348,6 +373,12 @@ func _cache_pistol_reload_pose() -> void:
 	if thumb_tip >= 0:
 		_pistol_thumb_contact = _pistol_left_idle[4].affine_inverse()*skeleton.get_bone_global_pose(thumb_tip).origin
 
+func _held_rig_pose() -> Transform3D:
+	return _rig_motion * _rig_base_transform
+
+func _held_assembly_pose(rest: Transform3D) -> Transform3D:
+	return rest
+
 func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 	if not _fitted or not loaded or rig == null:
 		return
@@ -366,7 +397,7 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 	else:
 		_rig_motion = _rig_motion.interpolate_with(Transform3D.IDENTITY,1.0-exp(-28.0*delta)) if delta>0 else Transform3D.IDENTITY
 	# Move the pistol into the working area while shoulders stay below the eye.
-	imported_root.transform = _rig_base_transform if reloading else _rig_motion * _rig_base_transform
+	imported_root.transform = _rig_base_transform if reloading else _held_rig_pose()
 	if reloading:
 		# Retain the calibrated pistol, not the UZI's moving receiver/magazine bones.
 		assembly.global_transform = global_transform * _rig_motion * assembly_reference
@@ -384,7 +415,7 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 				rig.set_bone_pose(id,(_pistol_finger_idle[id] as Transform3D).interpolate_with(rig.get_bone_rest(id),open))
 	else:
 		var body_pose := rig.get_bone_global_pose(body_bone)
-		assembly.global_transform = rig.global_transform * body_pose * body_fit
+		assembly.global_transform = _held_assembly_pose(rig.global_transform * body_pose * body_fit)
 		magazine_mesh.global_transform = assembly.global_transform * magazine_rest
 	if reticle_material != null and is_instance_valid(optic_model):
 		reticle_material.set_shader_parameter("sight_axis", optic_model.global_basis.z.normalized())
@@ -607,12 +638,15 @@ func _build_fire_effect() -> void:
 	_flash_light.light_energy = 0
 	muzzle.add_child(_flash_light)
 
+func _play_fire_motion() -> void:
+	super.play_fire()
+
 func play_fire() -> void:
 	if not is_ready_for_input(): return
-	super.play_fire()
+	_play_fire_motion()
 	_slide_elapsed = 0.0
 	_update_slide()
-	_flash_timer = .035
+	_flash_timer = muzzle_flash_duration
 	_flash_material.set_shader_parameter("shot_seed",randf_range(0.0,TAU))
 	_flash_material.set_shader_parameter("life",1.0)
 	_flash.visible = true
@@ -648,10 +682,13 @@ func _exit_tree() -> void:
 		if is_instance_valid(entry.node): entry.node.queue_free()
 	_cases.clear()
 
-# Uses the actual assembly marker; required by the owner's bore-obstruction ray.
+# Express a visual marker in the shot-query frame. Most models use the same frame.
+func _shot_reference_point(world_point: Vector3) -> Vector3:
+	return world_point
+
 func get_muzzle_world_position() -> Vector3:
 	if is_instance_valid(assembly):
-		return assembly.get_node("Muzzle").global_position
+		return _shot_reference_point(assembly.get_node("Muzzle").global_position)
 	return global_position
 
 # Physical iron/optic marks are tested in the gameplay camera frame. This is a
@@ -670,8 +707,8 @@ func is_sight_aligned() -> bool:
 	if is_instance_valid(optic_model):
 		rear_world = optic_model.get_node("RearSight").global_position
 		front_world = optic_model.get_node("FrontSight").global_position
-	var rear := camera.to_local(rear_world)
-	var front := camera.to_local(front_world)
+	var rear := camera.to_local(_shot_reference_point(rear_world))
+	var front := camera.to_local(_shot_reference_point(front_world))
 	var axis := (front - rear).normalized()
 	return front.z < rear.z and rear.z < 0.0 and Vector2(rear.x, rear.y).length() < 0.001 and axis.angle_to(Vector3.FORWARD) < deg_to_rad(0.15)
 

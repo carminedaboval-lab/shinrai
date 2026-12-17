@@ -1,0 +1,21 @@
+{
+  "item": "FN SCAR 17S (photos are the NRCH variant)",
+  "fetched": "2026-12-16",
+  "sources": {
+    "fn_sell_sheet": "122021-FNSCAR_17s_NRCH_web.pdf (FN America, Dec 2021)"
+  },
+  "published": {
+    "overall_length_mm": {"value": [914, 978], "note": "36-38.5 in, stock collapsed to fully extended (unfolded)", "src": "fn_sell_sheet"},
+    "barrel_length_mm": {"value": 413, "note": "16.25 in", "src": "fn_sell_sheet"},
+    "mass_kg": {"value": 3.63, "note": "8.0 lb", "src": "fn_sell_sheet"},
+    "magazine_capacity": {"value": [10, 20], "src": "fn_sell_sheet"},
+    "rail": {"value": "MIL-STD-1913 at 3, 6, 9 and 12 o'clock; full-length top rail on the monolithic upper", "src": "fn_sell_sheet"},
+    "caliber": {"value": "7.62x51 mm", "src": "fn_sell_sheet"}
+  },
+  "measured_from_photos": {
+    "overall_length_as_photographed_mm": {"value": 967, "photo": "scar17s_nrch_fn_fde_right_side.png", "scale": "2.387 px/mm, rail pitch"},
+    "overall_length_as_photographed_left_mm": {"value": 960, "photo": "scar17s_nrch_fn_fde_left_side.png", "scale": "2.420 px/mm, rail pitch"},
+    "top_rail_length_mm": {"value": null, "note": "measure on the trace; the rail runs from the rear sight base to the front sight"}
+  },
+  "not_found": ["published folded length", "published height and width", "sight radius"]
+}

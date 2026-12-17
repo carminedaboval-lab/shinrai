@@ -1,0 +1,22 @@
+{
+  "item": "Colt M4A1 (SOPMOD Block II layout)",
+  "fetched": "2026-12-16",
+  "sources": {
+    "wikipedia": "https://en.wikipedia.org/wiki/M4_carbine infobox",
+    "repo_readme": "docs/weapon_realism_20261107/README.md (earlier session: RIS II = 311 mm used as a scale)"
+  },
+  "published": {
+    "overall_length_stock_extended_mm": {"value": 838, "note": "33 in", "src": "wikipedia"},
+    "overall_length_stock_retracted_mm": {"value": 756, "note": "29.75 in", "src": "wikipedia"},
+    "barrel_length_mm": {"value": 368, "note": "14.5 in", "src": "wikipedia"},
+    "mass_kg": {"value": 2.92, "note": "empty; 3.52 kg with a loaded 30-round magazine and sling", "src": "wikipedia"},
+    "magazine_capacity": {"value": 30, "src": "wikipedia"},
+    "rail": {"value": "MIL-STD-1913 flat-top upper; Block II uses the Daniel Defense RIS II (FSP length)", "src": "general"},
+    "rail_length_mm": {"value": 311, "note": "RIS II length as used by the earlier trace; source not re-checked this session", "src": "repo_readme"}
+  },
+  "measured_from_photos": {
+    "scale_colt_left_px_per_mm": {"value": 2.11, "photo": "colt_le6920_left_side_flatlay.png", "basis": "10.0 mm rail pitch"},
+    "colt_left_length_as_photographed_mm": {"value": 827, "note": "stock partly extended"}
+  },
+  "not_found": ["sight radius (Wikipedia gives none)", "published height", "a left-side photo of an actual Block II"]
+}

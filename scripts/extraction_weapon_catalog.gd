@@ -124,6 +124,17 @@ const WEAPONS := {
     "spread_hip": 0.009,
     "spread_ads": 0.00055,
     "optic_mount": "optic_mount_v1",
+    # Sights (docs/SIGHTS.md). The old AME reflex and TOBI prism still mount (saved
+    # loadouts) but are no longer offered: the new ones replace them.
+    "compatible_optics": ["eotech_exps3", "aimpoint_t2", "acog_ta31", "lpvo_1_6", "reflex_01", "prism_01"],
+    # Cheek weld: the eye sits 195.5 mm behind the OpticSocket (the iron eye, 95 mm behind
+    # the rear aperture). A 1x sight is seen from there; a magnified one is mounted so its
+    # eyepiece comes as close to it as the rail allows, and seen at its published eye relief.
+    "optic_eye_behind_socket_m": 0.1955,
+    # Along the flat-top from the OpticSocket, forward +, metres (the socket is mid-receiver).
+    # Each puts the mount's recoil lug in a rail slot (slot centres 3 mm + n x 10 mm ahead of
+    # the socket); tests/probe_sights.gd checks it.
+    "optic_rail_offset_m": {"eotech_exps3": -0.006, "aimpoint_t2": -0.0465, "acog_ta31": -0.0345, "lpvo_1_6": -0.0166},
     "scene": "res://assets/weapons/raiden_r56/raiden_r56_viewmodel.tscn",
     "assembly_scene": "res://assets/weapons/raiden_r56/raiden_r56_weapon.tscn",
     "world_scene": "res://assets/weapons/raiden_r56/raiden_r56_world.tscn",
@@ -169,7 +180,7 @@ const WEAPONS := {
     "scene": "res://assets/weapons/tobikage/tobikage_viewmodel.tscn",
     "world_scene": "res://assets/weapons/tobikage/tobikage_world.tscn",
     "assembly_scene": "res://assets/weapons/tobikage/tobikage_weapon.tscn",
-    "ammo_type": "6.5×48 mm fictional",
+    "ammo_type": "6.5Ã—48 mm fictional",
     "closed_bolt": true,
     # SVD-pattern tangent rear sight sits on the trunnion, well ahead of the eye.
     "iron_eye_relief_m": 0.34,
@@ -196,7 +207,7 @@ const WEAPONS := {
     "title": "HAYATE / H-7",
     "category": "sniper_rifle",
     "mode": "bolt",
-    "ammo_type": "7.62×51 mm NATO",
+    "ammo_type": "7.62Ã—51 mm NATO",
     "rpm": 44.44444444444444,
     "bolt_cycle": 1.35,
     "bolt_lift_degrees": 55.0,
@@ -217,6 +228,11 @@ const WEAPONS := {
     "spread_ads": 0.00015,
     "range": 500.0,
     "optic_mount": "optic_mount_v1",
+    # The TSURUGI T-12 (the M40A5's own scope) replaces the old KASUMI; the rings sit on the
+    # 30 MOA base as far forward as it goes (docs/SIGHTS.md).
+    "compatible_optics": ["sb_pm2_3_12", "scope_01", "reflex_01", "prism_01"],
+    "optic_eye_behind_socket_m": 0.191,
+    "optic_rail_offset_m": {"sb_pm2_3_12": 0.007},
     "scene": "res://assets/weapons/hayate/hayate_viewmodel.tscn",
     "closed_bolt": true,
     "presentation_profile": "kite",
@@ -238,7 +254,7 @@ const WEAPONS := {
     "title": "YUZURU / YZ-10",
     "category": "sniper_rifle",
     "mode": "bolt",
-    "ammo_type": "7.62×51 mm NATO",
+    "ammo_type": "7.62Ã—51 mm NATO",
     "rpm": 36.36363636363637,
     "bolt_cycle": 1.65,
     "bolt_lift_degrees": 55.0,
@@ -293,7 +309,7 @@ const WEAPONS := {
     "spread_ads": 0.00065,
     "optic_mount": "optic_mount_v1",
     "scene": "res://assets/weapons/akane/akane_viewmodel.tscn",
-    "ammo_type": "9×19 mm",
+    "ammo_type": "9Ã—19 mm",
     "closed_bolt": true,
     "recoil_horizontal": 0.075,
     "recoil_growth": 0.018,
@@ -308,8 +324,13 @@ const WEAPONS := {
     "assembly_scene": "res://assets/weapons/akane/akane_weapon.tscn",
     "world_scene": "res://assets/weapons/akane/akane_world.tscn",
     "compatible_optics": [
+      "rmr",
       "reflex_01"
     ],
+    # The TAKA R3 sits on the MOS plate in front of the rear sight; the eye is where the
+    # irons are seen from (230 mm behind the rear sight, arms out).
+    "optic_eye_behind_socket_m": 0.2534,
+    "optic_rail_offset_m": {"rmr": 0.0089},
     "readiness": "akane_native_rig_and_gameplay_reviewed_20261028"
   }
 }
@@ -333,7 +354,7 @@ const OPTICS := {
   },
   "scope_01": {
     "handling_mass_kg": 0.72,
-    "title": "KASUMI / 6× SCOPE",
+    "title": "KASUMI / 6Ã— SCOPE",
     "mount": "optic_mount_v1",
     "weapons": [
       "hayate",
@@ -345,6 +366,93 @@ const OPTICS := {
     "scene": "res://assets/weapons/kasumi_scope/kasumi_scope.tscn",
     "eye_relief_m": 0.115,
     "aperture_radius_m": 0.0177
+  },
+  # Real-counterpart sights (docs/SIGHTS.md). In-game names only; the real model is in
+  # real_counterpart. Each scene carries its own reticle_shader and sizes as metadata.
+  # "replaces": older sights no longer offered on a gun that takes this one.
+  # Variable power: "zoom_steps" are the marked powers on the ring, "magnification" the
+  # power it is picked up at; "focal_plane" first = reticle grows with zoom.
+  "rmr": {
+    "handling_mass_kg": 0.05,
+    "title": "TAKA / R3 MINI DOT",
+    "real_counterpart": "Trijicon RMR Type 2 RM06, 3.25 MOA",
+    "mount": "optic_mount_v1",
+    "weapons": ["akane"],
+    "replaces": ["reflex_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 1.04,
+    "magnification": 1.0,
+    "scene": "res://assets/weapons/optics/rmr/rmr_optic.tscn"
+  },
+  "aimpoint_t2": {
+    "handling_mass_kg": 0.17,
+    "title": "AKARI / A2 MICRO DOT",
+    "real_counterpart": "Aimpoint Micro T-2, 2 MOA, LRP mount on 39 mm lower-1/3 spacer",
+    "mount": "optic_mount_v1",
+    "weapons": ["raiden_r56"],
+    "replaces": ["reflex_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 1.05,
+    "magnification": 1.0,
+    "scene": "res://assets/weapons/optics/aimpoint_t2/aimpoint_t2_optic.tscn"
+  },
+  "eotech_exps3": {
+    "handling_mass_kg": 0.32,
+    "title": "HOTARU / HX3 HOLO",
+    "real_counterpart": "EOTech EXPS3-0, 68 MOA ring and 1 MOA dot",
+    "mount": "optic_mount_v1",
+    "weapons": ["raiden_r56"],
+    "replaces": ["reflex_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 1.0,
+    "magnification": 1.0,
+    "scene": "res://assets/weapons/optics/eotech_exps3/hotaru_hx3.tscn"
+  },
+  "acog_ta31": {
+    "handling_mass_kg": 0.42,
+    "title": "TAKA / T4 PRISM",
+    "real_counterpart": "Trijicon ACOG TA31F 4x32 on TA51 mount",
+    "mount": "optic_mount_v1",
+    "weapons": ["raiden_r56"],
+    "replaces": ["prism_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 0.88,
+    "magnification": 4.0,
+    "eye_relief_m": 0.038,
+    "aperture_radius_m": 0.0095,
+    "scene": "res://assets/weapons/optics/acog_ta31/taka_t4.tscn"
+  },
+  "lpvo_1_6": {
+    "handling_mass_kg": 0.71,
+    "title": "KAGEROU / K6 LPVO",
+    "real_counterpart": "1-6x24 LPVO (Nightforce NX8 body, Vortex Razor Gen II 1-6 power and SFP), cantilever mount",
+    "mount": "optic_mount_v1",
+    "weapons": ["raiden_r56"],
+    "replaces": ["prism_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 0.84,
+    "magnification": 1.0,
+    "zoom_steps": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    "focal_plane": "second",
+    "eye_relief_m": 0.095,
+    "aperture_radius_m": 0.0156,
+    "scene": "res://assets/weapons/optics/lpvo_1_6/kagerou_k6.tscn"
+  },
+  "sb_pm2_3_12": {
+    "handling_mass_kg": 1.0,
+    "title": "TSURUGI / T-12 SCOPE",
+    "real_counterpart": "Schmidt & Bender PM II 3-12x50 (M40A5), first focal plane, in 34 mm rings",
+    "mount": "optic_mount_v1",
+    "weapons": ["hayate"],
+    "replaces": ["scope_01"],
+    "ads_fov": 48.0,
+    "ads_speed_multiplier": 0.76,
+    "magnification": 3.0,
+    "zoom_steps": [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0],
+    "focal_plane": "first",
+    "eye_relief_m": 0.090,
+    "aperture_radius_m": 0.0168,
+    "scene": "res://assets/weapons/optics/sb_pm2_3_12/tsurugi_t12.tscn"
   }
 }
 const READY_WEAPONS := ["uzi", "shigure", "kite", "raiden_r56", "tobikage", "hayate", "yuzuru", "akane"]
@@ -352,7 +460,7 @@ const READY_WEAPONS := ["uzi", "shigure", "kite", "raiden_r56", "tobikage", "hay
 static func weapon(id: String) -> Dictionary:
 	var spec: Dictionary = WEAPONS.get(id, {}).duplicate(true)
 	if not spec.is_empty():
-		spec.ammo_type = str(spec.get("ammo_type", "7.62×51 mm NATO" if id == "kite" else "9×19 mm"))
+		spec.ammo_type = str(spec.get("ammo_type", "7.62Ã—51 mm NATO" if id == "kite" else "9Ã—19 mm"))
 		spec.closed_bolt = bool(spec.get("closed_bolt", id != "uzi"))
 	return spec
 
@@ -365,6 +473,42 @@ static func compatible(weapon_id: String, optic_id: String) -> bool:
 	# Some assemblies support a subset of the common mounting standard.
 	if WEAPONS[weapon_id].has("compatible_optics") and optic_id not in WEAPONS[weapon_id].compatible_optics: return false
 	return not str(WEAPONS[weapon_id].optic_mount).is_empty() and WEAPONS[weapon_id].optic_mount == attachment.mount and (not attachment.has("weapons") or weapon_id in attachment.weapons)
+
+## The sights a gun is offered (sight swap, new loadouts): every compatible one, in the gun's
+## own order, minus older ones a compatible newer sight "replaces". Those still mount.
+static func offered_optics(weapon_id: String) -> Array[String]:
+	var ids: Array[String] = []
+	var order: Array = WEAPONS.get(weapon_id, {}).get("compatible_optics", OPTICS.keys())
+	for id: String in order:
+		if compatible(weapon_id, id) and not ids.has(id): ids.append(id)
+	var offered: Array[String] = []
+	for id: String in ids:
+		var replaced := false
+		for other: String in ids:
+			if id in OPTICS[other].get("replaces", []): replaced = true
+		if not replaced: offered.append(id)
+	return offered
+
+## The marked powers of a sight's zoom ring; one entry for a fixed-power sight.
+static func zoom_steps(optic_id: String) -> Array[float]:
+	var steps: Array[float] = []
+	for step: Variant in OPTICS.get(optic_id, {}).get("zoom_steps", []): steps.append(float(step))
+	if steps.is_empty(): steps.append(float(OPTICS.get(optic_id, {}).get("magnification", 1.0)))
+	return steps
+
+## Forward offset of a sight along the gun's rail from its OpticSocket, metres.
+static func rail_offset(weapon_id: String, optic_id: String) -> float:
+	return float(WEAPONS.get(weapon_id, {}).get("optic_rail_offset_m", {}).get(optic_id, 0.0))
+
+## Where the eye is behind the sight's rear glass. `rear_z` is the rear sight marker's
+## forward position on the socket (offset included). Magnified sights: the published eye
+## relief. 1x sights: from the gun's cheek-weld eye, so changing sight never moves the head.
+static func sight_eye_relief(weapon_id: String, optic_id: String, rear_z: float) -> float:
+	var attachment: Dictionary = OPTICS.get(optic_id, {})
+	if attachment.has("eye_relief_m"): return float(attachment.eye_relief_m)
+	var spec: Dictionary = WEAPONS.get(weapon_id, {})
+	if spec.has("optic_eye_behind_socket_m"): return clampf(rear_z + float(spec.optic_eye_behind_socket_m), 0.08, 0.40)
+	return 0.17
 
 static func available(id: String) -> bool:
 	# A new gun is enabled only by its reviewed assembled scene, never a proxy.

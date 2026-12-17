@@ -17,12 +17,36 @@ const HAND_FIX := {
 	"Right": [-8.6, 3.5, -0.5, -2.4, 6.6, -0.6],
 	"Left": [8.3, -3.6, -11.8, 8.0, -2.9, 8.0],
 }
+#  2026-12-17 (owner: the finger on the pistol is "still a bit deformed"). Measured on the skinned
+#  mesh as rendered: the firing index was bent backwards at its middle and tip joints (12 and 8
+#  degrees past straight, a banana shape no real finger makes) and its tip still sank 6.7 mm into the
+#  frame. Right Index now takes that lift at the knuckle instead (the one joint that can bend back)
+#  and keeps the middle and tip joints 2-3 degrees bent: the finger lies straight along the frame
+#  above the trigger guard, pad touching (0.3 mm), nothing inside. The support pinky curled up into
+#  the magazine base (tip 14 mm inside); Left Pinky now wraps under the baseplate, outside it.
 const FINGER_CURL := {
-	"Right": {"Middle": [8.0, 3.0, 6.0], "Ring": [6.0, 5.0, 18.0], "Pinky": [-6.0, 19.0, 12.0]},
-	"Left": {"Index": [2.0, 19.0, -15.0], "Middle": [8.0, 7.0, 21.0], "Ring": [0.0, 25.0, 25.0], "Pinky": [0.0, -12.0, -8.0]},
+	"Right": {"Index": [-16.0, 15.0, 10.0], "Middle": [8.0, 3.0, 6.0], "Ring": [6.0, 5.0, 18.0], "Pinky": [-6.0, 19.0, 12.0]},
+	"Left": {"Index": [2.0, 19.0, -15.0], "Middle": [8.0, 7.0, 21.0], "Ring": [0.0, 25.0, 25.0], "Pinky": [-25.0, -15.0, -15.0]},
+}
+## Thumbs, 2026-12-16 (owner: the pistol's thumb "has a weird shape, it's curved"). Measured on the
+## generated grip, in the gun's axes: the firing thumb's first bone ran 88 % sideways, straight
+## across the back of the slide, and its tip joint bent 42 degrees, so from the eye it hooked round
+## behind the slide with the tip pointing across the gun; the support thumb converged into the
+## frame. A thumbs-forward two-hand grip lays both fairly straight along the left of the frame,
+## pointing at the target: the support thumb on the frame under the slide, the firing thumb above
+## it along the slide's lower edge. Per thumb: `tip`, where the thumb tip is aimed, gun axes in
+## metres (+x rear, +y up, +z the gun's left; frame side at z 0.016, slide bottom at y 0.007), by
+## turning the thumb at its knuckle (the base joint and palm stay put); `ip_keep`, the share of the
+## tip joint's bend that stays. Bone lengths are untouched.
+var thumb_lay := {
+	"Right": {"tip": Vector3(0.020, 0.000, 0.034), "ip_keep": 0.2},
+	"Left": {"tip": Vector3(-0.045, -0.008, 0.026), "ip_keep": 0.3},
 }
 var _natural: Dictionary = {}
 var _skin: MeshInstance3D
+
+func _poses_own_fingers() -> bool:
+	return true
 var _capture_final_pose: bool = false
 var _natural_final_pose: Dictionary = {}
 
@@ -107,6 +131,7 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 				# its real length through aiming, recoil and reload transitions.
 				local.origin = rest.origin
 				rig.set_bone_global_pose(id, rig.get_bone_global_pose(parent_id) * local)
+		_lay_thumb(rig, side, spec, to_rig, held)
 	# SkeletonModifier3D restores authored poses after its render update. Capture
 	# here when the preview requests it, while the actual skin palette is active.
 	if _capture_final_pose and is_instance_valid(_skin) and _skin.skin != null:
@@ -116,6 +141,37 @@ func update_supplied_pose(rig: Skeleton3D, delta: float = 0.0) -> void:
 			var bone_id := rig.find_bone(bone_name)
 			snapshot.bones[bone_name] = _pack_transform(rig.global_transform * rig.get_bone_global_pose(bone_id))
 		_natural_final_pose = snapshot
+
+## Lays one thumb along the frame (thumb_lay), by `weight` (the hand's hold on the gun).
+func _lay_thumb(rig: Skeleton3D, side: String, spec: Dictionary, to_rig: Transform3D, weight: float) -> void:
+	var lay: Dictionary = thumb_lay.get(side, {})
+	if lay.is_empty() or weight <= 0.0:
+		return
+	var bones: Array = []
+	for finger: Dictionary in spec.fingers:
+		if finger.name == "Thumb":
+			bones = finger.bones
+	if bones.size() < 3:
+		return
+	var knuckle := rig.find_bone(bones[1].name)
+	var tip_bone := rig.find_bone(bones[2].name)
+	if knuckle < 0 or tip_bone < 0:
+		return
+	var g2 := rig.get_bone_global_pose(knuckle)
+	var g3 := rig.get_bone_global_pose(tip_bone)
+	# Straighten the tip joint toward the line of the bone before it.
+	var straighten := Quaternion(g3.basis.x.normalized(), g2.basis.x.normalized())
+	g3.basis = Basis(Quaternion.IDENTITY.slerp(straighten, (1.0 - float(lay.ip_keep)) * weight)) * g3.basis
+	# Turn the thumb at its knuckle so the tip points where the grip wants it.
+	var tip_length := float(bones[2].get("segment_length", 0.03))
+	var tip := g3.origin + g3.basis.x.normalized() * tip_length
+	var target: Vector3 = to_rig * (lay.tip as Vector3)
+	var aim := Quaternion((tip - g2.origin).normalized(), (target - g2.origin).normalized())
+	var turned := Transform3D(Basis(Quaternion.IDENTITY.slerp(aim, weight)), Vector3.ZERO)
+	var g2_new := Transform3D(turned.basis * g2.basis, g2.origin)
+	var g3_new := Transform3D(turned.basis * g3.basis, g2.origin + turned.basis * (g3.origin - g2.origin))
+	rig.set_bone_global_pose(knuckle, g2_new)
+	rig.set_bone_global_pose(tip_bone, g3_new)
 
 ## Rigid grip correction for one hand (HAND_FIX), as a gun-space transform that
 ## turns the hand about its own wrist and then shifts it.

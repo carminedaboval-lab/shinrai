@@ -1,0 +1,35 @@
+{
+  "item": "Trijicon RMR Type 2 (Adjustable LED RM06 / Automatic LED RM01)",
+  "key": "rmr",
+  "fetched": "2026-12-16",
+  "status_legend": {
+    "published": "number printed by the manufacturer (or a dealer copy of its sheet)",
+    "measured": "measured by us from a photo in this folder, using the scale noted",
+    "derived": "converted or computed from published numbers"
+  },
+  "dimensions": {
+    "length_mm": {"value": 45.72, "inch": 1.8, "status": "published", "source": "trijicon.com product page RM06-C-700672 (45.72 x 27.94 x 25.4 mm); spec sheet PML4014 Rev 8 rounds to 46 mm"},
+    "width_mm": {"value": 27.94, "inch": 1.1, "status": "published", "source": "trijicon.com RM06-C-700672 page. NOTE: spec sheet PML4014 Rev 8 lists 28 mm for the Automatic LED but 30 mm (1.2 in) for the Adjustable LED, because of the brightness-button covers; use 30 mm across the buttons for the RM06"},
+    "width_across_buttons_mm": {"value": 30, "inch": 1.2, "status": "published", "source": "trijicon_rmr_spec_sheet.pdf (Adjustable LED column)"},
+    "height_mm": {"value": 25.4, "inch": 1.0, "status": "published", "source": "trijicon.com product page / spec sheet"},
+    "window_mm": {"value": [22, 16], "inch": [0.87, 0.63], "status": "published", "source": "trijicon_rmr_spec_sheet.pdf, 'Sight Window'"},
+    "objective_window_note": "window is the clear aperture seen from the rear; the lens is tempered glass with a red/orange reflective coating seen from the front",
+    "mass_g": {"value": 33.2, "status": "published", "source": "spec sheet: 1.17 oz / 33.2 g (Adjustable LED, with battery); 34 g for Automatic LED and trijicon.com page"},
+    "magnification": {"value": 1, "status": "published"},
+    "eye_relief": {"value": "unlimited (reflex sight)", "status": "published by convention; Trijicon does not list a number"},
+    "mount_height_above_rail_mm": {"value": null, "status": "not published", "note": "RMR mounts directly on a pistol slide cut or on an adapter plate/riser; height depends on the plate. Mounting footprint = RMR footprint (two screws, front-back, see TOP photo)"},
+    "optical_centre_above_base_mm": {"value": null, "status": "not published", "note": "can be measured from trijicon_RM06-C-700672_180.jpg (rear view) using the 22 mm window width as the scale"}
+  },
+  "adjustment": {"click_moa": 1, "travel_moa": 150, "status": "published", "source": "spec sheet"},
+  "battery": {"type": "CR2032", "status": "published"},
+  "reticle": {
+    "pattern": "single dot; 3.25 MOA (RM06/RM01); also 1.0 MOA (RM09), 6.5 MOA (RM07); Dual-Illuminated RM05 9.0 MOA amber",
+    "status": "published",
+    "file": "reticle_RM06_3p25MOA_red_dot.png (Trijicon, not to scale)"
+  },
+  "measured_from_photos": {
+    "left_side_trijicon_RM06-C-700672_270.jpg": {"object_px": 2485, "px_per_mm": 54.4, "scale_feature": "overall length 45.72 mm", "caveat": "camera slightly above the axis; apparent height 28.9 mm vs 25.4 mm published"},
+    "right_side_trijicon_RM06-C-700672_90.jpg": {"object_px": 2552, "px_per_mm": 55.8, "scale_feature": "overall length 45.72 mm", "caveat": "button bulge adds length; camera slightly above axis"},
+    "top_trijicon_RM06-C-700672_TOP.jpg": {"object_px": 2471, "px_per_mm": 54.0, "scale_feature": "overall length 45.72 mm", "caveat": "width reads 32 mm (perspective)"}
+  }
+}

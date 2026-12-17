@@ -391,6 +391,11 @@ func _refresh_equipment_readout() -> void:
 func _open_weapon_workbench() -> void:
 	if is_instance_valid(weapon_workbench):
 		return
+	# A host without the raid's weapon records (Map 1) changes guns its own way.
+	if not raid.has_method("equip_weapon"):
+		_transaction_message = str(raid.get("weapon_hint")) if raid.get("weapon_hint") != null else "Weapons are changed outside the inventory here."
+		_refresh_transaction_feedback()
+		return
 	_transaction_message = ""
 	_refresh_transaction_feedback()
 	for child: Node in get_children():
@@ -759,6 +764,12 @@ func _build_details() -> void:
 		_primary_action(use)
 	elif entry.id == "park_map":
 		_primary_action(_button(detail,"OPEN MAP",func() -> void: action_requested.emit("open_collected_map")))
+	# A host may offer its own uses of an item (Map 1: hold the crowbar, wear gloves, dress a
+	# wound, mend the crowbar). Each is [label, action]; the action goes to the host like any other.
+	if not in_hq and raid.has_method("item_actions"):
+		for pair: Array in raid.item_actions(entry):
+			var action := str(pair[1])
+			_primary_action(_button(detail,str(pair[0]),func() -> void: _request_inventory_action(action)))
 	if str(entry.id) in ["backpack_regular","backpack_mountain"] and not in_hq:
 		var uid := str(entry.get("pack_uid",""))
 		var active := uid==str(raid.backpack_state.equipped_uid)
@@ -857,7 +868,7 @@ func _food_action_label(entry: Dictionary) -> String:
 		return "EAT "+state.to_upper()+" CANNED FOOD" if state in ["stale","spoiled","rotten"] else "EAT CANNED FOOD"
 	if id in ["garden_mikan","garden_persimmon"]:
 		return "EAT "+state.to_upper()+" FRUIT" if state in ["stale","spoiled","rotten"] else "EAT FRUIT"
-	return "EAT RATION" if id == "ration_bar" else "DRINK"
+	return "EAT RATION" if id == "ration_bar" else "EAT" if id in Metabolism.SOLID_IDS else "DRINK"
 
 func _refresh_food_action(entry: Dictionary) -> void:
 	if not is_instance_valid(food_action_button): return
